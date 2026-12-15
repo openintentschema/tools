@@ -69,7 +69,9 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
 - Tags: `0.17.0`, `0.17` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.17.0 --owner openintentschema`.
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.17.0 --owner openintentschema`
+  (after `gh auth login`; the [tools page](https://openintentschema.io/develop/tools/#official-packages)
+  shows the same check with cosign, which needs no account).
 
 ## Official packages
 
