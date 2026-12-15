@@ -257,7 +257,7 @@ ois cucumber cucumber.ndjson --intent https://ois.acme.example/intents/INT-7@1 \
 
 | Runner | Report |
 | --- | --- |
-| cucumber-js, cucumber-jvm, Reqnroll | Cucumber Messages: `--format message:cucumber.ndjson`, `--plugin message:cucumber.ndjson` |
+| cucumber-js, cucumber-jvm | Cucumber Messages: `--format message:cucumber.ndjson`, `--plugin message:cucumber.ndjson` |
 | cucumber-jvm, Godog, pytest-bdd | Cucumber JSON: `--plugin json:cucumber.json`, `Format: "cucumber:cucumber.json"`, `--cucumberjson=cucumber.json` |
 | behave | its JSON: `-f json -o behave.json` |
 
