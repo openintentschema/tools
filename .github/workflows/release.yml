@@ -101,13 +101,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - name: Wait until uv resolves the release (PyPI's CDN lags the upload)
+      - name: Wait until uv resolves the release three times in a row (PyPI's CDN answers unevenly after an upload)
         run: |
-          for attempt in $(seq 30); do
-            uvx --no-cache --from "ois-tools==${GITHUB_REF_NAME#v}" ois --version && exit 0
+          streak=0
+          for attempt in $(seq 60); do
+            if uvx --no-cache --from "ois-tools==${GITHUB_REF_NAME#v}" ois --version; then
+              streak=$((streak + 1))
+              if [ "$streak" -ge 3 ]; then exit 0; fi
+            else
+              streak=0
+            fi
             sleep 10
           done
-          echo "uv does not resolve ${GITHUB_REF_NAME#v} after five minutes"; exit 1
+          echo "uv does not resolve ${GITHUB_REF_NAME#v} three times in a row after ten minutes"; exit 1
       - id: setup
         uses: ./.github/actions/setup
       - env:
