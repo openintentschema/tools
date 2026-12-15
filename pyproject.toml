@@ -4,6 +4,7 @@ version = "0.16.0"
 description = "Reference tools for the Open Intent Schema (OIS): validate, record and attest what was required, built and proven"
 keywords = ["ois", "open-intent-schema", "requirements", "traceability", "evidence", "in-toto", "junit", "coverage"]
 readme = "README.md"
+authors = [{ name = "Open Intent Schema editors", email = "editors@openintentschema.io" }]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
@@ -30,6 +31,7 @@ sigstore = ["sigstore>=4.5.1"]  # verify keyless (Sigstore) signatures
 ois = "ois_tools.cli:main"
 
 [project.urls]
+Homepage = "https://openintentschema.io"
 Repository = "https://github.com/openintentschema/tools"
 Documentation = "https://github.com/openintentschema/tools/tree/main/docs"
 Changelog = "https://github.com/openintentschema/tools/blob/main/CHANGELOG.md"

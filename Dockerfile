@@ -15,6 +15,9 @@ RUN uv build --wheel --out-dir /dist \
 FROM python:3.15.2-slim-trixie@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e
 LABEL org.opencontainers.image.title="ois-tools" \
       org.opencontainers.image.description="Reference tools for the Open Intent Schema (OIS): validate, record and attest what was required, built and proven" \
+      org.opencontainers.image.authors="Open Intent Schema editors <editors@openintentschema.io>" \
+      org.opencontainers.image.vendor="Open Intent Schema" \
+      org.opencontainers.image.url="https://openintentschema.io" \
       org.opencontainers.image.source="https://github.com/openintentschema/tools" \
       org.opencontainers.image.documentation="https://openintentschema.io/develop/tools/" \
       org.opencontainers.image.licenses="Apache-2.0"

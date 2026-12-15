@@ -14,6 +14,9 @@ during 0.x any release may change behaviour.
 - `ois passport build --approve-release-by` is refused when the records already carry an
   approved or passed release decision for the build; it added a second one before.
 - `ois junit --help` names every report format it reads.
+- The package and the container image name the editors as authors, with a contact address and
+  the website. The image is titled `ois-tools`; the release had replaced the labels of the
+  Dockerfile by those of the repository.
 - The README no longer names Reqnroll among the runners of `ois cucumber`: no report of a real
   run is tested.
 

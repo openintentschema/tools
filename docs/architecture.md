@@ -168,6 +168,11 @@ run --user` with the host's ids works and written files belong to the host user.
 `ois`, so the arguments after the image name are those of the command line; CI systems that run a
 script in the image override it (GitLab: `entrypoint: [""]`).
 
+The image's labels are those of the `Dockerfile`, which a test compares with the package metadata
+in `pyproject.toml`: title, description, licence, website and the editors' contact address. The
+release adds only version, revision and build time. Passing all labels of
+`docker/metadata-action` would replace the title and description by those of the repository.
+
 ## Signatures
 
 `signing.py` implements DSSE (section 8.3) with `cryptography`; the specification repository's

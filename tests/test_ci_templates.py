@@ -1,4 +1,5 @@
-"""The GitHub Action and the GitLab CI template install the same version as the package."""
+"""The GitHub Action and the GitLab CI template install the same version as the package, and
+the container image describes itself as the package does."""
 
 import re
 import tomllib
@@ -9,7 +10,9 @@ import yaml
 
 ROOT = Path(__file__).parent.parent
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
 ACTION = ROOT / ".github" / "actions" / "setup" / "action.yml"
+LABEL = "org.opencontainers.image."
 PINNED = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
 
 
@@ -41,3 +44,23 @@ def test_the_gitlab_template_uses_the_image_of_this_version() -> None:
     assert junit["extends"] == ".ois"
     assert any("ois junit" in line for line in junit["script"])
     assert junit["artifacts"]["when"] == "always"
+
+
+def test_the_image_describes_itself_as_the_package_does() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    labels = dict(re.findall(rf'{re.escape(LABEL)}(\w+)="([^"]*)"', dockerfile))
+    [author] = PROJECT["authors"]
+    assert labels["title"] == PROJECT["name"]
+    assert labels["description"] == PROJECT["description"]
+    assert labels["authors"] == f"{author['name']} <{author['email']}>"
+    assert labels["vendor"] == "Open Intent Schema"
+    assert labels["url"] == PROJECT["urls"]["Homepage"]
+    assert labels["licenses"] == PROJECT["license"]
+
+
+def test_the_release_adds_only_what_the_dockerfile_cannot_know() -> None:
+    workflow = load(ROOT / ".github" / "workflows" / "release.yml")
+    steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
+    [push] = [step for step in steps if "build-push-action" in step.get("uses", "")]
+    names = {line.partition("=")[0] for line in push["with"]["labels"].splitlines()}
+    assert names == {f"{LABEL}version", f"{LABEL}revision", f"{LABEL}created"}
