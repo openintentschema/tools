@@ -68,8 +68,10 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   aside, which fetches a trusted root).
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
-- Tags: `0.17.0`, `0.17` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.17.0 --owner openintentschema`.
+- Tags: `0.18.0`, `0.18` and `latest`. Each image carries a signed build provenance and an SBOM:
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.18.0 --owner openintentschema`
+  (after `gh auth login`; the [tools page](https://openintentschema.io/develop/tools/#official-packages)
+  shows the same check with cosign, which needs no account).
 
 ## Official packages
 
@@ -86,7 +88,7 @@ the project. How to check where a download was built:
 Sigstore verification included:
 
 ```yaml
-- uses: openintentschema/tools/.github/actions/setup@v0.17.0   # pin the tag's commit SHA in production
+- uses: openintentschema/tools/.github/actions/setup@v0.18.0   # pin the tag's commit SHA in production
 - run: ois junit build/test-results/test/*.xml --namespace https://ois.acme.example --suite "Team Billing" --output ois-bundle.json
 ```
 
@@ -95,7 +97,7 @@ command:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.17.0/.gitlab/ci/ois.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.18.0/.gitlab/ci/ois.gitlab-ci.yml
 
 ois:
   extends: .ois-junit
@@ -215,9 +217,16 @@ ois junit build/test-results/test/*.xml --namespace https://ois.acme.example \
   Playwright), from tags and test categories (Playwright and Vitest JSON, TRX), or from the test
   name between non-alphanumeric characters (`@DisplayName`, Jest, Vitest, Go subtests);
   `--key-pattern` changes the pattern. Tests without a key are counted and skipped.
+- **Several intents** in one run: repeat `--intent`, or leave it out, and the run is for each
+  intent among the records in its latest approved version. A key counts for the one intent that
+  has such a criterion. Where several have it, the test names its intent too, by the last part
+  of the intent's id and in the same places as the key: `INT-7 AC-1`. A test that names an
+  intent counts for that intent only, also when the run is not for it and it is among the
+  records; a key that still fits several intents gives no evidence and is reported.
 - **Records** go to `.ois/`: evidence per test and key, and a test artifact per file. A test
   artifact already recorded there or in `--records` for the same file content is reused, so an
-  agent runtime's context counts.
+  agent runtime's context counts. A file with tests for several intents is one artifact, whose
+  context holds the criteria of all of them when they are recorded in one run.
 - **`--test-model REF`**, repeatable, names the models behind a `--test-producer` that is an
   agent (R19); `ois cucumber` and `ois measure` take it too.
 - **`derivedFrom: intent`** where R4 and R5 allow it, otherwise `unknown`. `--written-from-intent`
@@ -269,6 +278,12 @@ ois cucumber cucumber.ndjson --intent https://ois.acme.example/intents/INT-7@1 \
   key tag are skipped.
 - **Evidence:** one per executed scenario, written to `.ois/` with a test artifact per feature
   file. Results: passed, failed, skipped or pending, and `error` for undefined steps.
+- **Several intents** in one run: repeat `--intent`, or leave it out for each intent among the
+  records in its latest approved version. A key tag counts for the one intent that has such a
+  criterion. Where several have it, tag the feature with the last part of its intent's id,
+  `@INT-7` above `Feature:`; a rule or a scenario can carry the tag too. A scenario that names
+  an intent counts for that intent only, and a key that still fits several intents gives no
+  evidence and is reported. `ois intent from-gherkin` does not take that tag for a key.
 - **`derivedFrom: intent`** only where the scenario is worded exactly as its approved criterion;
   `ois cucumber` checks this and records itself as `contextRecordedBy`, or the actor given with
   `--context-recorded-by`: the pipeline that runs it and signs the bundle, so that the context

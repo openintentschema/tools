@@ -64,7 +64,7 @@ structure.
 | `signing.py`, `sign_cli.py`, `key_cli.py` | DSSE envelopes: keys and key ids, signing, verification under trusted keys; `ois sign`, `ois key`. |
 | `formats.py` | Test reports by content: JUnit XML, TRX, Playwright JSON, Jest and Vitest JSON, `go test -json`. |
 | `measures.py`, `measure_cli.py` | `ois measure`: k6 summaries and JMeter results as measures against criterion targets. |
-| `junit.py`, `junit_cli.py` | `ois junit`: test reports to a Level 1 bundle (spec section 11.4), or with `--intent` to evidence for an approved intent. |
+| `junit.py`, `junit_cli.py` | `ois junit`: test reports to a Level 1 bundle (spec section 11.4), or with `--intent` to evidence for approved intents. |
 | `authoring.py` | Reads authored JSON, and YAML with the JSON schema of YAML 1.2 (section 7); walks input directories. |
 | `intents.py`, `intent_cli.py` | `ois intent`: seal, approve, next version, compare. |
 | `passports.py`, `passport_cli.py` | `ois passport build`: collect records, assemble and validate a passport. |
@@ -235,6 +235,10 @@ for both: background steps, scenario steps, data tables, doc strings and outline
 
 - **The key is a tag**, matched by `--key-pattern` (default `KEY-1` style), so it stays stable
   across versions while scenario names change.
+- **The intent is a tag too** when a run is for several intents: the last part of the intent's
+  id, on the feature, a rule or the scenario, since Gherkin tags are inherited. The rules are
+  those of `ois junit`. Such a tag fits the default key pattern, so it is left out when the key
+  is read; without that, `@INT-7 @AC-1` on one scenario was refused as two keys.
 - **Derived from the intent** only when the rendered scenario equals the approved criterion's
   statement. That comparison is what `ois cucumber` observes, so it is `contextRecordedBy` of the
   test artifact and its context lists only those criteria (R4, R12). The adapter actor has no
@@ -411,11 +415,28 @@ writing.
 - **XML** (JUnit, TRX) comes from the producer's own pipeline and is parsed with the standard library, whose
   Expat (2.4.1 and later) refuses entity expansion attacks and loads no external entities.
 
-With `--intent`, `record_run` writes evidence for an approved intent instead (Level 2).
+With `--intent`, `record_run` writes evidence for approved intents instead (Level 2).
 
 - **Keys** come from `criterion` properties, tags and test name. These are the places that reach
   reports in common runners; JUnit `@Tag`, xUnit `[Trait]` and Playwright tags in JUnit XML do
   not. Name matches allow `_` around the key for Go subtests.
+- **Several intents.** A key is unique only within its intent, so with several `--intent` a key
+  counts for the one intent that has it, and a test names its intent where several do. The name
+  is the last part of the intent's id, found where keys are found; no new syntax, because
+  `INT-7 AC-1` is how teams already title such tests. The adapter never guesses: a key that fits
+  several intents gives no evidence, also when the test names all of them, and a test that
+  names an intent among the records that the run is not for counts for no other intent. Without
+  that, a run for `INT-7` took a test titled `INT-8 AC-1` as evidence for `AC-1` of `INT-7`.
+  Two versions of one intent cannot be told apart by name and are refused in one run.
+- **Without `--intent`** the run is for each intent among the records in its latest approved
+  version, as `ois passport build` lists them, so a pipeline does not change when an intent is
+  added or gets a new version. `--test-producer` then selects this mode; `--suite` alone still
+  gives the Level 1 bundle. `records.intents_among`, `by_name` and `criterion_of` hold these
+  rules for `ois junit` and `ois cucumber`.
+- **One artifact per file.** The context of a new test artifact holds every criterion its tests
+  name, of all intents of the run. Recording the intents in separate runs gives the file the
+  context of the first run only (a known artifact is reused), so evidence for the others says
+  `unknown`.
 - **derivedFrom** is claimed as `intent` and kept only if `rules.derivation_problems` (R4, R5)
   finds nothing, so the adapter and the validator cannot disagree.
 - **Known test artifacts are reused**, matched by path and `sha256`: a context recorded by an

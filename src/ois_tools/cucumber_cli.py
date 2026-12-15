@@ -1,14 +1,13 @@
-"""Command line interface: ois cucumber REPORT --intent REF --test-producer ACTOR
+"""Command line interface: ois cucumber REPORT --test-producer ACTOR [--intent REF]...
 
-Writes the evidence of a Cucumber run (Cucumber Messages, Cucumber JSON or behave JSON) for an
-approved intent to <output-dir>."""
+Writes the evidence of a Cucumber run (Cucumber Messages, Cucumber JSON or behave JSON) for
+approved intents to <output-dir>."""
 
 import argparse
 import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from ois_tools import records
 from ois_tools.authoring import AuthoringError, files, load
@@ -24,12 +23,18 @@ EXIT_USAGE = 2
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ois cucumber",
-        description="Record a Cucumber run as evidence for an intent.",
+        description="Record a Cucumber run as evidence for approved intents.",
+        epilog="With several intents, a scenario whose key several of them have names its "
+        "intent too, by a tag on the scenario or its feature: @INT-7.",
     )
     parser.add_argument(
         "report", help="Cucumber Messages (NDJSON), Cucumber JSON or behave JSON, or -"
     )
-    parser.add_argument("--intent", required=True, metavar="REF", help="<intent>@<version>")
+    parser.add_argument(
+        "--intent", action="append", default=[], metavar="REF",
+        help="<intent>@<version>, repeatable (default: each intent among the records in its "
+        "latest approved version)",
+    )  # fmt: skip
     parser.add_argument(
         "--test-producer", required=True, metavar="ACTOR", help="who wrote the features"
     )
@@ -62,12 +67,12 @@ def main(argv: list[str] | None = None) -> int:
             reported_at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
         known = [args.output_dir] if args.output_dir.is_dir() else []
         found = collect(load(path) for path in files([*known, *args.records]))
-        intent = _intent(found, args.intent)
+        intents = records.intents_among(found, args.intent)
         if not args.namespace:
             raise RecordError("pass --namespace or set OIS_NAMESPACE")
         recorded = record_run(
             report,
-            intent=intent,
+            intents=intents,
             test_producer=args.test_producer,
             test_models=args.test_model,
             known=found,
@@ -98,21 +103,16 @@ def main(argv: list[str] | None = None) -> int:
         f"{len(evidence) - derived} not",
         file=sys.stderr,
     )
+    if recorded.other_intents:
+        one = recorded.other_intents == 1
+        scenarios = "scenario for another intent" if one else "scenarios for other intents"
+        print(
+            f"ois cucumber: {recorded.other_intents} {scenarios} among the records",
+            file=sys.stderr,
+        )
     for item in [*recorded.notes, *(f"no evidence: {u}" for u in recorded.unmatched)]:
         print(f"ois cucumber: {item}", file=sys.stderr)
     return EXIT_OK
-
-
-def _intent(found: list[dict[str, Any]], reference: str) -> dict[str, Any]:
-    base, _, version = reference.partition("@")
-    for record in found:
-        if (
-            record["type"] == "intent"
-            and record["id"] == base
-            and str(record["version"]) == version
-        ):
-            return record
-    raise RecordError(f"{reference} is not among the records (--records, --output-dir)")
 
 
 def _moment(text: str | None) -> datetime:

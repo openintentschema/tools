@@ -1,5 +1,6 @@
-"""Command line interface: ois junit REPORT... --namespace URI --suite NAME, or with --intent REF
---test-producer ACTOR the evidence for an approved intent, written to <output-dir>."""
+"""Command line interface: ois junit REPORT... --namespace URI --suite NAME, or with
+--test-producer ACTOR [--intent REF]... the evidence for approved intents, written to
+<output-dir>."""
 
 import argparse
 import json
@@ -7,7 +8,6 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from xml.etree.ElementTree import ParseError
 
 from ois_tools import records
@@ -28,7 +28,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="ois junit",
         description="Turn test reports (JUnit XML, TRX, Playwright, Jest and Vitest JSON, "
         "go test -json) into an OIS bundle (Level 1, spec section 11.4), "
-        "or with --intent into evidence for the criteria that tests name by key.",
+        "or with --test-producer into evidence for the criteria that tests name by key.",
+        epilog="With several intents, a test whose key several of them have names its intent "
+        "too, by the last part of the intent's id: INT-7 AC-1.",
     )
     parser.add_argument("reports", nargs="+", metavar="REPORT", help="test report, or -")
     parser.add_argument(
@@ -42,8 +44,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--location", help="artifact location (default git+<origin>@<HEAD>)")
     parser.add_argument("--run", help="URI of the pipeline run")
     parser.add_argument("--output", type=Path, help="write the bundle here instead of stdout")
-    intent = parser.add_argument_group("evidence for an approved intent")
-    intent.add_argument("--intent", metavar="REF", help="<intent>@<version>")
+    intent = parser.add_argument_group("evidence for approved intents")
+    intent.add_argument(
+        "--intent", action="append", default=[], metavar="REF",
+        help="<intent>@<version>, repeatable (default: each intent among the records in its "
+        "latest approved version)",
+    )  # fmt: skip
     intent.add_argument("--test-producer", metavar="ACTOR", help="who wrote the tests")
     intent.add_argument(
         "--test-model", action="append", default=[], metavar="REF",
@@ -63,14 +69,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.namespace:
         parser.error("pass --namespace or set OIS_NAMESPACE")
-    if args.intent is None:
-        if args.suite is None:
-            parser.error("pass --suite, or --intent for evidence of an approved intent")
-        return _bundle(args)
-    if args.test_producer is None:
+    if args.intent and args.test_producer is None:
         parser.error("--intent needs --test-producer")
+    if args.test_producer is None:
+        if args.suite is None:
+            parser.error(
+                "pass --suite for a Level 1 bundle, or --test-producer for evidence of "
+                "approved intents"
+            )
+        return _bundle(args)
     if args.output is not None:
-        parser.error("--output writes a bundle; with --intent records go to --output-dir")
+        parser.error("--output writes a bundle; evidence of intents goes to --output-dir")
     return _evidence(args)
 
 
@@ -113,7 +122,7 @@ def _evidence(args: argparse.Namespace) -> int:
         found = collect(load(path) for path in files([*known, *args.records]))
         recorded = record_run(
             reports,
-            intent=_intent(found, args.intent),
+            intents=records.intents_among(found, args.intent),
             test_producer=args.test_producer,
             test_models=args.test_model,
             namespace=args.namespace,
@@ -146,6 +155,10 @@ def _evidence(args: argparse.Namespace) -> int:
     if recorded.without_key:
         tests = "test" if recorded.without_key == 1 else "tests"
         print(f"ois junit: {recorded.without_key} {tests} without a criterion key", file=sys.stderr)
+    if recorded.other_intents:
+        one = recorded.other_intents == 1
+        tests = "test for another intent" if one else "tests for other intents"
+        print(f"ois junit: {recorded.other_intents} {tests} among the records", file=sys.stderr)
     for item in [*recorded.notes, *(f"no evidence: {u}" for u in recorded.unmatched)]:
         print(f"ois junit: {item}", file=sys.stderr)
     return EXIT_OK
@@ -157,18 +170,6 @@ def _read(name: str) -> JUnitReport:
     path = Path(name)
     written_at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
     return JUnitReport(path.read_bytes(), written_at)
-
-
-def _intent(found: list[dict[str, Any]], reference: str) -> dict[str, Any]:
-    base, _, version = reference.partition("@")
-    for record in found:
-        if (
-            record["type"] == "intent"
-            and record["id"] == base
-            and str(record["version"]) == version
-        ):
-            return record
-    raise RecordError(f"{reference} is not among the records (--records, --output-dir)")
 
 
 def _moment(text: str | None) -> datetime:

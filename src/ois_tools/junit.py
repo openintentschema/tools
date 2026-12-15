@@ -1,10 +1,10 @@
-"""Test reports to OIS: a Level 1 bundle (section 11.4), or evidence for the criteria of an
-approved intent that tests name by key. formats.py reads the reports."""
+"""Test reports to OIS: a Level 1 bundle (section 11.4), or evidence for the criteria of
+approved intents that tests name by key. formats.py reads the reports."""
 
 import hashlib
 import re
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -119,10 +119,27 @@ def keys_of(case: TestCase, pattern: str = KEY_PATTERN) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def intents_of(case: TestCase, names: Iterable[str]) -> list[str]:
+    """Those of `names` that a test names where its keys are: a `criterion` property, a tag, or
+    its name, as a whole word."""
+    tokens = {
+        token
+        for name, value in case.properties
+        if name == KEY_PROPERTY
+        for token in re.split(r"[\s,]+", value)
+    } | set(case.tags)
+    return [
+        name
+        for name in names
+        if name in tokens
+        or re.search(rf"(?<![A-Za-z0-9-]){re.escape(name)}(?![A-Za-z0-9])", case.name)
+    ]
+
+
 def record_run(
     reports: list[JUnitReport],
     *,
-    intent: Record,
+    intents: Sequence[Record],
     test_producer: str,
     namespace: str,
     repo: Path,
@@ -135,16 +152,19 @@ def record_run(
     key_pattern: str = KEY_PATTERN,
     written_from_intent: bool = False,
 ) -> Recorded:
-    """Evidence for each criterion of the approved `intent` that a test names by key, and a test
+    """Evidence for each criterion of the approved `intents` that a test names by key, and a test
     artifact per file: reused from `known` records if recorded there, otherwise produced by
     `test_producer` on `test_models`, with the named criteria as self-declared context if
-    `written_from_intent`.
+    `written_from_intent`. A key counts for the one intent that has it, among those the test
+    names by the last part of their id, or among all if it names none; a test that names only
+    other intents among `known` counts for none.
     derivedFrom is intent where R4 and R5 allow it."""
-    if intent.get("status") != "approved":
-        raise RecordError("approve the intent first: evidence refers to an approved version")
     known = known or []
-    reference = records.reference(intent)
-    order = [c["key"] for c in intent["criteria"]]
+    given = records.by_name(intents)
+    others = {records.intent_name(r) for r in known if r["type"] == "intent"} - given.keys()
+    order = [
+        f"{records.reference(intent)}#{c['key']}" for intent in intents for c in intent["criteria"]
+    ]
     adapter = records.actor(
         kind="tool",
         name="ois junit (test report adapter of ois-tools)",
@@ -157,25 +177,30 @@ def record_run(
 
     tests: dict[str, list[tuple[TestCase, str]]] = {}  # file -> named criteria
     for case in _dedupe(_located(reports, created_at, repo, tracked)):
-        keys = keys_of(case, key_pattern)
+        names = intents_of(case, [*given, *others])
+        keys = [key for key in keys_of(case, key_pattern) if key not in names]
         if not keys:
             recorded.without_key += 1
+            continue
+        meant = [given[name] for name in names if name in given]
+        if names and not meant:
+            recorded.other_intents += 1
             continue
         path = case.file
         if path is None:
             recorded.unmatched.append(f"{_statement(case)}: no test file found in Git")
             continue
         for key in keys:
-            if key in order:
-                tests.setdefault(path, []).append((case, key))
+            try:
+                criterion = records.criterion_of(key, meant or intents)
+            except RecordError as reason:
+                recorded.unmatched.append(f"{_statement(case)}: {reason}")
             else:
-                recorded.unmatched.append(
-                    f"{_statement(case)}: {key} is not a criterion of {reference}"
-                )
+                tests.setdefault(path, []).append((case, criterion))
 
     for path, named in tests.items():
         source = records.file_source(repo / path, location)
-        context = [f"{reference}#{key}" for key in order if key in {k for _, k in named}]
+        context = [criterion for criterion in order if criterion in {c for _, c in named}]
         test = records.known_test(known, source) or records.artifact(
             source,
             kind="test",
@@ -188,10 +213,10 @@ def record_run(
             models_option="--test-model",
         )
         recorded.records.append(test)
-        for case, key in named:
+        for case, criterion in named:
             evidence = partial(
                 records.evidence,
-                criterion=f"{reference}#{key}",
+                criterion=criterion,
                 test=test["id"],
                 result=case.result,
                 recorded_by=recorded.adapter,
@@ -201,8 +226,9 @@ def record_run(
                 subject=subject,
                 run=run,
             )
-            made, problems = records.derived(evidence, [intent, *known, test])
+            made, problems = records.derived(evidence, [*intents, *known, test])
             if problems and "context" in test:
+                key = criterion.rpartition("#")[2]
                 recorded.notes.append(f"{key}: {_statement(case)}: {problems[0]}")
             if made not in recorded.records:
                 recorded.records.append(made)
