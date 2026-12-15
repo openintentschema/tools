@@ -2,7 +2,7 @@
 
 | Name | Role | Organization |
 | --- | --- | --- |
-| Louis Stark | Editor | intellon |
+| Louis Stark | Editor | [Intellon](https://intellon.io) |
 
 Editors from one organization must not form a majority once more than one organization participates.
 
