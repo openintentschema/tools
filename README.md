@@ -361,8 +361,9 @@ ois passport build .ois/ ci-bundles/ \
   same id are refused (R10).
 - The passport lists the latest approved version of each intent unless `--intent` names them, and
   embeds every input record. Its subject is the build artifact with its digest.
-- `--approve-release-by` adds a release decision for the build by that actor (R16); leave it out
-  when the records already carry one. Exit code 1 means the passport would break a rule and nothing was written; warnings such as
+- `--approve-release-by` adds a release decision for the build by that actor (R16). Leave it out
+  when the records already carry an approved or passed one: the command then refuses to add a
+  second. Exit code 1 means the passport would break a rule and nothing was written; warnings such as
   R12 are printed and the passport is written.
 - The passport reports intent coverage by the reference method of Appendix D in `assessments`
   (below); `--no-coverage` leaves it out.

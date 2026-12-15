@@ -9,8 +9,9 @@ during 0.x any release may change behaviour.
   release on its coverage.
 - `ois coverage --per-intent`: the coverage of each intent, with the minimum applied to each of
   them.
-- `ois junit --help` names every report format it reads; `ois passport build --help` says that
-  `--approve-release-by` always adds a release decision.
+- `ois passport build --approve-release-by` is refused when the records already carry an
+  approved or passed release decision for the build; it added a second one before.
+- `ois junit --help` names every report format it reads.
 
 ## 0.15.0 (2026-11-24)
 

@@ -80,6 +80,22 @@ def build(
         raise PassportError(f"{build} is an artifact of kind {artifact['kind']}, not build")
 
     if approve_release_by:
+        decided = next(
+            (
+                r["id"]
+                for r in records
+                if r["type"] == "decision"
+                and r["gate"] == "release"
+                and r["subject"] == build
+                and r["outcome"] in ("approved", "passed")
+            ),
+            None,
+        )
+        if decided is not None:
+            raise PassportError(
+                f"the records already carry the release decision {decided} for this build; "
+                "do not add another"
+            )
         at = _timestamp(issued_at)  # the release is approved when the passport is issued
         records.append(
             {

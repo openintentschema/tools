@@ -104,6 +104,35 @@ def test_build_creates_the_release_decision_when_asked() -> None:
     assert rules(passport) == {("R12", "warning")}
 
 
+def test_build_adds_no_second_release_decision() -> None:
+    with pytest.raises(
+        PassportError, match=f"already carry the release decision {RELEASE_DECISION}"
+    ):
+        build(
+            collect(fixture_records()),
+            release=RELEASE,
+            build=BUILD,
+            issued_by=ISSUER,
+            issued_at=AT,
+            approve_release_by=QE_LEAD,
+        )
+
+
+def test_build_approves_a_release_that_was_rejected_before() -> None:
+    records = copy.deepcopy(fixture_records())
+    next(r for r in records if r["id"] == RELEASE_DECISION)["outcome"] = "rejected"
+    passport = build(
+        collect(records),
+        release=RELEASE,
+        build=BUILD,
+        issued_by=ISSUER,
+        issued_at=AT,
+        approve_release_by=QE_LEAD,
+    )
+    decisions = [r for r in passport["predicate"]["records"] if r.get("gate") == "release"]
+    assert [d["outcome"] for d in decisions] == ["rejected", "approved"]
+
+
 def test_build_without_a_release_decision_breaks_r16() -> None:
     records = without(fixture_records(), RELEASE_DECISION)
     with pytest.raises(PassportError, match="R16"):

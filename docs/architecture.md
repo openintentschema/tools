@@ -144,6 +144,10 @@ it to users.
 - **Defaults follow the rules.** Without `--intent`, each intent is listed in its latest approved
   version (R15); the subject is the build artifact's digest, so R16 can bind the release decision
   to it.
+- **One release decision.** `--approve-release-by` adds the decision R16 asks for. When the
+  records already carry an approved or passed release decision for the build, it is refused: a
+  second one would name a second decider for a release that was already decided. A rejected one
+  does not stand in the way of a later approval.
 - **Nothing non-conforming leaves.** The statement is validated before it is returned; a violation
   raises, warnings are left to the caller to show.
 - **Coverage by default.** `assessments` carries the four measurements of Appendix D, computed
