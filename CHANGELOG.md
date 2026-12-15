@@ -5,6 +5,8 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.18.0 (2026-12-15)
+
 - `ois junit` takes `--intent` more than once. A key counts for the one intent that has such a
   criterion; where several have it, the test names its intent too, by the last part of the
   intent's id (`INT-7 AC-1`), in a `criterion` property, a tag or its name. A key that fits
