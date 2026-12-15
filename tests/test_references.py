@@ -26,8 +26,8 @@ def test_unresolved_reference_points_at_the_field() -> None:
 
 def test_conflict_names_both_records() -> None:
     [(path, message)] = r10(load("invalid/R10/conflicting-records.json"))
-    assert path == "$.records[11]"
-    assert "$.records[10]" in message
+    assert path == "$.records[13]"
+    assert "$.records[12]" in message
 
 
 def test_passport_level_references_are_resolved() -> None:

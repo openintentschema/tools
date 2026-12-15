@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openintentschema.io/schema/v0.1/ois.schema.json",
-  "title": "Open Intent Schema v0.1",
+  "$id": "https://openintentschema.io/schema/v0.2/ois.schema.json",
+  "title": "Open Intent Schema v0.2",
   "oneOf": [
     { "$ref": "#/$defs/record" },
     { "$ref": "#/$defs/bundle" }
@@ -10,9 +10,16 @@
     "uri": { "type": "string", "format": "uri" },
     "id": { "type": "string", "format": "uri", "pattern": "^[^@#]+$" },
     "ref": { "type": "string", "format": "uri" },
+    "versionedRef": { "type": "string", "format": "uri", "pattern": "^[^@#]+@[^@#]+$" },
     "intentRef": { "type": "string", "format": "uri", "pattern": "^[^@#]+@[1-9][0-9]*$" },
     "criterionRef": { "type": "string", "format": "uri", "pattern": "^[^@#]+@[1-9][0-9]*#[A-Za-z0-9._-]{1,64}$" },
     "timestamp": { "type": "string", "format": "date-time" },
+    "statistic": { "type": "string", "pattern": "^(mean|min|max|sum|count|rate|p(100|[0-9]{1,2}(\\.[0-9]+)?))$" },
+    "window": {
+      "type": "string",
+      "pattern": "^P([0-9]+W|[0-9]+D(T([0-9]+H([0-9]+M)?([0-9]+S)?|[0-9]+M([0-9]+S)?|[0-9]+S))?|T([0-9]+H([0-9]+M)?([0-9]+S)?|[0-9]+M([0-9]+S)?|[0-9]+S))$"
+    },
+    "models": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/versionedRef" } },
     "language": { "type": "string", "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$" },
     "digest": {
       "type": "object",
@@ -28,7 +35,9 @@
         "name": { "type": "string", "minLength": 1 },
         "value": { "type": ["number", "string", "boolean"] },
         "unit": { "type": "string" },
-        "method": { "$ref": "#/$defs/uri" }
+        "method": { "$ref": "#/$defs/uri" },
+        "statistic": { "$ref": "#/$defs/statistic" },
+        "window": { "$ref": "#/$defs/window" }
       },
       "additionalProperties": false
     },
@@ -39,17 +48,10 @@
         "metric": { "type": "string", "minLength": 1 },
         "operator": { "enum": ["lt", "lte", "gt", "gte", "eq"] },
         "value": { "type": "number" },
-        "unit": { "type": "string" }
-      },
-      "additionalProperties": false
-    },
-    "model": {
-      "type": "object",
-      "required": ["provider", "name", "version"],
-      "properties": {
-        "provider": { "type": "string" },
-        "name": { "type": "string", "minLength": 1 },
-        "version": { "type": "string" }
+        "unit": { "type": "string" },
+        "statistic": { "$ref": "#/$defs/statistic" },
+        "window": { "$ref": "#/$defs/window" },
+        "environment": { "type": "string", "minLength": 1 }
       },
       "additionalProperties": false
     },
@@ -67,7 +69,7 @@
       "type": "object",
       "required": ["ois", "type", "id", "createdAt"],
       "properties": {
-        "ois": { "const": "0.1" },
+        "ois": { "const": "0.2" },
         "id": { "$ref": "#/$defs/id" },
         "createdAt": { "$ref": "#/$defs/timestamp" },
         "profiles": { "type": "array", "items": { "$ref": "#/$defs/uri" } },
@@ -126,6 +128,7 @@
         "language": { "$ref": "#/$defs/language" },
         "criteria": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/criterion" } },
         "producedBy": { "$ref": "#/$defs/ref" },
+        "models": { "$ref": "#/$defs/models" },
         "source": { "$ref": "#/$defs/uri" },
         "supersedes": { "$ref": "#/$defs/intentRef" },
         "risk": { "enum": ["low", "medium", "high", "critical"] },
@@ -149,6 +152,7 @@
         "path": { "type": "string", "minLength": 1 },
         "digest": { "$ref": "#/$defs/digest" },
         "producedBy": { "$ref": "#/$defs/ref" },
+        "models": { "$ref": "#/$defs/models" },
         "inputs": { "type": "array", "items": { "$ref": "#/$defs/ref" } },
         "context": { "type": "array", "items": { "$ref": "#/$defs/ref" } },
         "contextRecordedBy": { "$ref": "#/$defs/ref" },
@@ -161,29 +165,22 @@
       "allOf": [
         { "$ref": "#/$defs/common" },
         {
-          "if": { "properties": { "kind": { "enum": ["agent", "tool"] } } },
+          "if": { "properties": { "kind": { "enum": ["agent", "tool", "model"] } } },
           "then": { "required": ["version"] }
         },
         {
-          "if": { "properties": { "kind": { "const": "agent" } } },
-          "then": { "required": ["model"] }
+          "if": { "properties": { "kind": { "const": "model" } } },
+          "then": { "required": ["operator"] }
         }
       ],
       "required": ["kind", "name"],
       "properties": {
         "type": { "const": "actor" },
-        "kind": { "enum": ["human", "agent", "tool"] },
+        "kind": { "enum": ["human", "agent", "tool", "model"] },
         "name": { "type": "string", "minLength": 1 },
         "version": { "type": "string", "pattern": "^[^@#]+$" },
-        "model": {
-          "oneOf": [
-            { "$ref": "#/$defs/model" },
-            { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/model" } }
-          ]
-        },
         "identity": { "$ref": "#/$defs/identity" },
-        "operator": { "type": "string" },
-        "autonomyLevel": { "type": "integer", "minimum": 0, "maximum": 3 }
+        "operator": { "type": "string", "minLength": 1 }
       },
       "unevaluatedProperties": false
     },
@@ -201,6 +198,7 @@
         "observedAt": { "$ref": "#/$defs/timestamp" },
         "recordedBy": { "$ref": "#/$defs/ref" },
         "measures": { "type": "array", "items": { "$ref": "#/$defs/measurement" } },
+        "environment": { "type": "string", "minLength": 1 },
         "run": { "$ref": "#/$defs/uri" }
       },
       "unevaluatedProperties": false
@@ -219,6 +217,11 @@
         {
           "if": { "properties": { "gate": { "enum": ["intent-approval", "release"] } } },
           "then": { "required": ["subjectDigest"] }
+        },
+        {
+          "if": { "properties": { "gate": { "const": "delegation" } } },
+          "then": { "required": ["grants"], "properties": { "outcome": { "enum": ["approved", "rejected"] } } },
+          "else": { "not": { "required": ["grants"] } }
         }
       ],
       "required": ["gate", "subject", "outcome", "decidedBy", "decidedAt"],
@@ -230,6 +233,19 @@
         "outcome": { "enum": ["approved", "rejected", "passed", "blocked", "waived"] },
         "decidedBy": { "$ref": "#/$defs/ref" },
         "decidedAt": { "$ref": "#/$defs/timestamp" },
+        "models": { "$ref": "#/$defs/models" },
+        "authority": { "$ref": "#/$defs/ref" },
+        "grants": {
+          "type": "object",
+          "required": ["gates"],
+          "properties": {
+            "gates": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+            "subjects": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ref" } },
+            "models": { "$ref": "#/$defs/models" },
+            "validUntil": { "$ref": "#/$defs/timestamp" }
+          },
+          "additionalProperties": false
+        },
         "policy": {
           "type": "object",
           "required": ["id"],
@@ -292,7 +308,7 @@
       "type": "object",
       "required": ["ois", "release", "intents", "records", "issuedBy", "issuedAt"],
       "properties": {
-        "ois": { "const": "0.1" },
+        "ois": { "const": "0.2" },
         "release": {
           "type": "object",
           "required": ["name", "version"],

@@ -45,6 +45,10 @@ def main(argv: list[str] | None = None) -> int:
     intent = parser.add_argument_group("evidence for an approved intent")
     intent.add_argument("--intent", metavar="REF", help="<intent>@<version>")
     intent.add_argument("--test-producer", metavar="ACTOR", help="who wrote the tests")
+    intent.add_argument(
+        "--test-model", action="append", default=[], metavar="REF",
+        help="a model the test producer ran on; needed when an agent wrote the tests",
+    )  # fmt: skip
     intent.add_argument("--subject", metavar="REF", help="the code or build under test")
     intent.add_argument(
         "--written-from-intent",
@@ -111,6 +115,7 @@ def _evidence(args: argparse.Namespace) -> int:
             reports,
             intent=_intent(found, args.intent),
             test_producer=args.test_producer,
+            test_models=args.test_model,
             namespace=args.namespace,
             repo=args.repo,
             created_at=_moment(args.at),

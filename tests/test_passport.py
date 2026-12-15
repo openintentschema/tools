@@ -41,7 +41,7 @@ def rules(document: object) -> set[tuple[str, str]]:
 def test_collect_flattens_bundles_and_merges_identical_records() -> None:
     records = fixture_records()
     bundle = {
-        "ois": "0.1",
+        "ois": "0.2",
         "type": "bundle",
         "id": f"{NS}/bundles/B-1",
         "createdAt": "2026-10-20T15:00:00Z",
@@ -68,6 +68,43 @@ def test_collect_refuses_conflicting_records() -> None:
 
 
 # --- build --------------------------------------------------------------------------------
+
+
+API = f"{NS}/artifacts/ART-306"
+WEB = f"{NS}/artifacts/ART-307"
+CODE = f"{NS}/artifacts/ART-302"
+
+
+def several_builds() -> Any:
+    return json.loads((FIXTURES / "passport-several-builds.json").read_text(encoding="utf-8"))
+
+
+def of_several(subjects: list[str], **options: Any) -> dict[str, Any]:
+    return build(
+        collect(several_builds()["predicate"]["records"]), release=RELEASE, build=BUILD,
+        issued_by=ISSUER, issued_at=AT, subjects=subjects, assess_coverage=False,
+        scope=several_builds()["predicate"]["scope"], **options,
+    )  # fmt: skip
+
+
+def test_build_lists_the_parts_of_a_release_as_subjects() -> None:
+    passport = of_several([f"portal-api={API}", f"portal-web={WEB}"])
+    assert passport == several_builds()
+
+
+def test_a_subject_without_a_name_is_named_by_its_location() -> None:
+    [api, release] = of_several([API, f"all={BUILD}"])["subject"]
+    assert api["name"] == "pkg:oci/portal-api?repository_url=registry.acme.example"
+    assert release["name"] == "all"
+
+
+def test_build_refuses_a_subject_its_release_decision_does_not_cover() -> None:
+    with pytest.raises(PassportError, match=r"neither the build .* nor one of its inputs"):
+        of_several([API, CODE])
+    with pytest.raises(PassportError, match="ART-999 is not an artifact among the records"):
+        of_several([f"{NS}/artifacts/ART-999"])
+    with pytest.raises(PassportError, match="--subject NAME=REF"):
+        of_several([API], subject_name="portal")
 
 
 def test_build_reproduces_the_conformance_fixture() -> None:
@@ -223,10 +260,23 @@ def test_cli_builds_from_a_directory(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "R12" in capsys.readouterr().err
 
 
+def test_cli_lists_several_subjects(tmp_path: Path) -> None:
+    source = tmp_path / "records.json"
+    source.write_text(json.dumps(several_builds()), encoding="utf-8")
+    out = tmp_path / "passport.json"
+    args = ["build", str(source), "--release-name", "customer-portal"]
+    args += ["--release-version", "2026.10.3", "--build", BUILD, "--issuer", ISSUER]
+    args += ["--subject", f"portal-api={API}", "--subject", f"portal-web={WEB}", "--no-coverage"]
+    for reference in several_builds()["predicate"]["scope"]:
+        args += ["--scope", reference]
+    assert main([*args, "--at", "2026-10-21T09:00:00Z", "--output", str(out)]) == 0
+    assert json.loads(out.read_text()) == several_builds()
+
+
 def test_cli_writes_nothing_when_the_passport_breaks_a_rule(tmp_path: Path) -> None:
     source = tmp_path / "records.json"
     bundle = {
-        "ois": "0.1",
+        "ois": "0.2",
         "type": "bundle",
         "id": f"{NS}/bundles/B-1",
         "createdAt": "2026-10-20T15:00:00Z",

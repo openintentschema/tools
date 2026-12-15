@@ -12,7 +12,7 @@ from ois_tools.document import NOBODY, Signers
 from ois_tools.keyless import is_sigstore_bundle, open_sigstore_bundle
 from ois_tools.profiles import BEFORE_SIGNING
 from ois_tools.rules import content
-from ois_tools.schema import PASSPORT_PREDICATE_TYPE, STATEMENT_TYPE
+from ois_tools.schema import OIS_VERSION, PASSPORT_PREDICATE_TYPE, STATEMENT_TYPE
 from ois_tools.signing import is_envelope, open_envelope
 from ois_tools.validator import validate
 
@@ -63,6 +63,7 @@ def build(
     intents: list[str] | None = None,
     scope: list[str] | None = None,
     subject_name: str | None = None,
+    subjects: list[str] | None = None,
     approve_release_by: str | None = None,
     release_outcome: str = "approved",
     release_decision_id: str | None = None,
@@ -71,7 +72,8 @@ def build(
 ) -> Record:
     """A conforming passport, not yet signed, for the release of `build`, with its intent
     coverage by the reference method of Appendix D unless `assess_coverage` is false. `signers`
-    are who will sign it, which the attested coverage counts (R12)."""
+    are who will sign it, which the attested coverage counts (R12). The statement's subject is
+    the build, or the artifacts `subjects` name (`REF` or `NAME=REF`): the build or its inputs."""
     records = copy.deepcopy(records)
     artifact = next((r for r in records if r["id"] == build and r["type"] == "artifact"), None)
     if artifact is None:
@@ -99,7 +101,7 @@ def build(
         at = _timestamp(issued_at)  # the release is approved when the passport is issued
         records.append(
             {
-                "ois": "0.1",
+                "ois": OIS_VERSION,
                 "type": "decision",
                 "id": release_decision_id or _release_decision_id(build),
                 "createdAt": at,
@@ -116,7 +118,7 @@ def build(
     if not listed:
         raise PassportError("no approved intent among the records; name the intents to list")
     predicate: Record = {
-        "ois": "0.1",
+        "ois": OIS_VERSION,
         "release": {"name": release.name, "version": release.version}
         | ({"location": release.location} if release.location else {}),
         "intents": listed,
@@ -131,11 +133,12 @@ def build(
         if measured:
             predicate["assessments"] = measured
     predicate |= {"issuedBy": issued_by, "issuedAt": _timestamp(issued_at)}
+    if subjects and subject_name:
+        raise PassportError("name several subjects with --subject NAME=REF, not --subject-name")
     statement: Record = {
         "_type": STATEMENT_TYPE,
-        "subject": [
-            {"name": subject_name or release.name, "digest": copy.deepcopy(artifact["digest"])}
-        ],
+        "subject": _subjects(records, artifact, subjects)
+        or [{"name": subject_name or release.name, "digest": copy.deepcopy(artifact["digest"])}],
         "predicateType": PASSPORT_PREDICATE_TYPE,
         "predicate": predicate,
     }
@@ -148,6 +151,27 @@ def build(
         details = "; ".join(f"[{r.rule}] {r.path}: {r.message}" for r in violations)
         raise PassportError(f"the passport would not conform: {details}")
     return statement
+
+
+def _subjects(records: list[Record], build: Record, listed: list[str] | None) -> list[Record]:
+    """Statement subjects for the artifacts listed, each the build or one of its inputs (R16)."""
+    artifacts = {r["id"]: r for r in records if r["type"] == "artifact"}
+    released = {build["id"], *build.get("inputs", [])}
+    result = []
+    for text in listed or []:
+        name, reference = None, text
+        if text not in artifacts and "=" in text:
+            name, _, reference = text.partition("=")
+        if reference not in artifacts:
+            raise PassportError(f"the subject {reference} is not an artifact among the records")
+        if reference not in released:
+            raise PassportError(
+                f"the subject {reference} is neither the build {build['id']} nor one of its "
+                "inputs, so the release decision does not cover it (R16)"
+            )
+        part = artifacts[reference]
+        result.append({"name": name or part["location"], "digest": copy.deepcopy(part["digest"])})
+    return result
 
 
 def _records(document: object) -> list[Record]:
@@ -168,7 +192,9 @@ def _records(document: object) -> list[Record]:
     if "type" not in document:
         if "criteria" not in document:
             raise PassportError(f"not an OIS record: {document.get('id', 'no id')} has no type")
-        return [{"ois": "0.1", "type": "intent", **document}]  # an authored intent (section 7)
+        return [
+            {"ois": OIS_VERSION, "type": "intent", **document}
+        ]  # an authored intent (section 7)
     return [document]
 
 

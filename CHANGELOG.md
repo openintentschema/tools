@@ -5,6 +5,34 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.17.0 (2026-12-15)
+
+Draft 6 of the specification, which is version 0.2: records carry `"ois": "0.2"`, and the
+passport predicate type, the schema `$id` and the coverage method URI end in `v0.2`. Records and
+passports of version 0.1 are rejected; check them with `ois-tools` up to 0.16.
+
+- R16: the build of one release decision covers every subject of the statement, by its own
+  digest or that of one of its inputs. `ois passport build --subject [NAME=]REF` lists the parts
+  of a release as subjects.
+- R17: a criterion digest is computed over the normal form of its statement, so a statement that
+  was only reformatted keeps its digest and its evidence.
+- R18, delegation: `ois record decision --gate delegation` with `--grant-gate`,
+  `--grant-subject`, `--grant-model` and `--valid-until`, and `--authority` on the decision made
+  under it.
+- R19, models as actors: `ois record actor --kind model --operator`, and `--model` on
+  `ois record artifact`, `ois record decision` and `ois intent from-gherkin`; `--test-model` on
+  `ois junit`, `ois cucumber` and `ois measure`. `ois record actor --model` is gone.
+  `intentCoverageDiverse` compares the models of the test and of the subject.
+- Conditions on a target: `statistic`, `window` and `environment`. Coverage counts evidence only
+  under the same statistic, a window at least as long and the same environment. `ois measure`
+  records statistic and window and takes `--window` and `--environment`; `ois record evidence`
+  takes `--measure NAME[:STATISTIC][:WINDOW]=VALUE` and `--environment`.
+- Profiles: `regulated/v0.2` replaces `regulated/v0.1`. The autonomy level is the profile
+  `autonomy/v0.1` with rule `autonomy/A1`; `ois record actor --autonomy-level` writes its
+  extension.
+- SARIF output describes R18, R19 and `autonomy/A1` and links each profile rule to the page of
+  its profile.
+
 ## 0.16.0 (2026-12-15)
 
 - `ois coverage --min NAME=VALUE`: exit code 1 below a minimum, for a pipeline that blocks a

@@ -81,18 +81,18 @@ def test_trusted_roots_as_json_lines(tmp_path: Path) -> None:
 
 def test_a_certificate_identity_attests_a_context() -> None:
     runtime = {
-        "ois": "0.1", "type": "actor", "id": f"{NS}/actors/agent-runtime",
+        "ois": "0.2", "type": "actor", "id": f"{NS}/actors/agent-runtime",
         "createdAt": "2026-09-01T08:00:00Z", "kind": "tool", "name": "Agent runtime",
         "version": "4.3", "identity": {"issuer": GITHUB, "subject": WORKFLOW},
     }  # fmt: skip
     test = {
-        "ois": "0.1", "type": "artifact", "id": f"{NS}/artifacts/T-1",
+        "ois": "0.2", "type": "artifact", "id": f"{NS}/artifacts/T-1",
         "createdAt": "2026-10-18T17:05:00Z", "kind": "test", "location": "git+https://x@1",
         "digest": {"gitCommit": "a1"}, "producedBy": f"{NS}/actors/qe-agent@2.1",
         "context": [f"{NS}/intents/INT-1@1"], "contextRecordedBy": f"{NS}/actors/agent-runtime@4.3",
     }  # fmt: skip
     records = {
-        "ois": "0.1", "type": "bundle", "id": f"{NS}/bundles/B",
+        "ois": "0.2", "type": "bundle", "id": f"{NS}/bundles/B",
         "createdAt": "2026-10-20T00:00:00Z", "records": [runtime, test],
     }  # fmt: skip
     signed = Document.of(records, signers=Signers(identities=frozenset({(GITHUB, WORKFLOW)})))

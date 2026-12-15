@@ -60,6 +60,10 @@ def main(argv: list[str] | None = None) -> int:
     gherkin.add_argument("--title", help="default: the feature's name")
     gherkin.add_argument("--produced-by", metavar="ACTOR")
     gherkin.add_argument(
+        "--model", action="append", default=[], metavar="REF",
+        help="a model the producer ran on, <model>@<version>; recommended for an agent",
+    )  # fmt: skip
+    gherkin.add_argument(
         "--key-pattern", default=KEY_PATTERN, help="regex on a tag without @; group 1 is the key"
     )
     gherkin.add_argument("--at", help="createdAt, RFC 3339 (default now)")
@@ -93,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                 created_at=_moment(args.at),
                 title=args.title,
                 produced_by=args.produced_by,
+                models=args.model,
                 key_pattern=args.key_pattern,
                 skipped=skipped,
             )

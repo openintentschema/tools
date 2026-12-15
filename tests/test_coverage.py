@@ -7,7 +7,14 @@ from typing import Any
 import pytest
 
 from ois_tools import digests
-from ois_tools.coverage import METHOD, CoverageError, coverage, passport_coverage
+from ois_tools.coverage import (
+    METHOD,
+    Coverage,
+    CoverageError,
+    coverage,
+    passport_coverage,
+    window_seconds,
+)
 from ois_tools.coverage_cli import main
 from ois_tools.intents import approve, next_version
 from ois_tools.passport_cli import main as passport_main
@@ -132,7 +139,7 @@ def test_revoked_evidence_does_not_count() -> None:
     items = copy.deepcopy(records())
     items.append(
         {
-            "ois": "0.1",
+            "ois": "0.2",
             "type": "decision",
             "id": f"{NS}/decisions/DEC-90",
             "createdAt": "2026-10-21T08:00:00Z",
@@ -182,6 +189,62 @@ def test_a_target_must_be_met(measures: list[Record], covered: bool) -> None:
         assert "responseTimeP95 lte 500" in nfr.reasons[0][1]
 
 
+CONDITIONS = {"statistic": "p95", "window": "PT10M", "environment": "production"}
+MEASURE = {"name": "responseTimeP95", "value": 420, "unit": "ms"}
+
+
+def conditional(target: Record, measure: Record, environment: str | None) -> Coverage:
+    """Evidence for NFR-1 whose target states the given conditions."""
+    items = nfr_evidence([MEASURE | measure])
+    intent = next(r for r in items if r["type"] == "intent")
+    nfr = next(c for c in intent["criteria"] if c["key"] == "NFR-1")
+    nfr["target"] |= target
+    if environment is not None:
+        by_id(items, f"{NS}/evidence/EV-9030")["environment"] = environment
+    return coverage(items, subject=BUILD, intents=[INTENT])
+
+
+@pytest.mark.parametrize(
+    ("measure", "environment", "covered"),
+    [
+        ({"statistic": "p95", "window": "PT10M"}, "production", True),
+        ({"statistic": "p95", "window": "PT15M"}, "production", True),  # a longer window
+        ({"statistic": "p95", "window": "PT600S"}, "production", True),  # the same length
+        ({"statistic": "p95", "window": "P1D"}, "production", True),
+        ({"statistic": "p95", "window": "P1W"}, "production", True),
+        ({"statistic": "p95", "window": "PT9M59S"}, "production", False),
+        ({"statistic": "p99", "window": "PT10M"}, "production", False),
+        ({"window": "PT10M"}, "production", False),  # no statistic stated
+        ({"statistic": "p95"}, "production", False),  # no window stated
+        ({"statistic": "p95", "window": "PT10M"}, "staging", False),
+        ({"statistic": "p95", "window": "PT10M"}, None, False),  # no environment stated
+    ],
+)
+def test_the_conditions_of_a_target_must_hold(
+    measure: Record, environment: str | None, covered: bool
+) -> None:
+    result = conditional(CONDITIONS, measure, environment)
+    nfr = next(c for c in result.criteria if c.reference.endswith("#NFR-1"))
+    assert nfr.covered is covered
+    if not covered:
+        expected = "no measure responseTimeP95 p95 lte 500 over PT10M or longer in production"
+        assert nfr.reasons[0][1] == expected
+
+
+def test_a_target_without_conditions_accepts_any_measure_of_its_name() -> None:
+    result = conditional({}, {"statistic": "p50", "window": "PT1S"}, "staging")
+    assert next(c for c in result.criteria if c.reference.endswith("#NFR-1")).covered
+
+
+@pytest.mark.parametrize(
+    ("window", "seconds"),
+    [("PT30S", 30), ("PT10M", 600), ("PT1H30M", 5400), ("P1D", 86400), ("P1DT12H", 129600),
+     ("P2W", 1209600), ("P0D", 0)],
+)  # fmt: skip
+def test_the_length_of_a_window(window: str, seconds: int) -> None:
+    assert window_seconds(window) == seconds
+
+
 # --- stale evidence (section 6.3) ---------------------------------------------------------------
 
 
@@ -215,18 +278,55 @@ def test_evidence_for_a_changed_criterion_is_stale() -> None:
 # --- diverse producers ----------------------------------------------------------------------------
 
 
-def test_agents_on_the_same_model_are_not_diverse() -> None:
+TEST = f"{NS}/artifacts/ART-304"
+MODEL_A = f"{NS}/actors/model-a@2026-09"
+HUMAN = f"{NS}/actors/qe-2c9d"
+
+
+def test_artifacts_made_with_different_models_are_diverse() -> None:
+    assert values(records(), scope=SCOPE)["intentCoverageDiverse"] == 0.5
+
+
+def test_artifacts_made_with_the_same_model_are_not_diverse() -> None:
     items = copy.deepcopy(records())
-    qe = by_id(items, f"{NS}/actors/qe-agent")
-    qe["model"] = {"provider": "ExampleAI", "name": "model-a", "version": "2026-10"}
+    by_id(items, TEST)["models"] = [MODEL_A]
     assert values(items, scope=SCOPE)["intentCoverageDiverse"] == 0.0
 
 
-def test_a_human_producer_is_diverse() -> None:
+def test_another_version_of_the_same_model_is_not_diverse() -> None:
     items = copy.deepcopy(records())
-    by_id(items, f"{NS}/artifacts/ART-304")["producedBy"] = f"{NS}/actors/qe-2c9d"
-    by_id(items, f"{NS}/actors/qe-agent")["model"] = by_id(items, f"{NS}/actors/dev-agent")["model"]
+    newer = copy.deepcopy(by_id(items, f"{NS}/actors/model-a")) | {"version": "2026-10"}
+    items.append(newer)
+    by_id(items, TEST)["models"] = [f"{NS}/actors/model-a@2026-10"]
+    assert values(items, scope=SCOPE)["intentCoverageDiverse"] == 0.0
+
+
+def test_one_shared_model_among_several_is_not_diverse() -> None:
+    items = copy.deepcopy(records())
+    by_id(items, TEST)["models"].append(MODEL_A)
+    assert values(items, scope=SCOPE)["intentCoverageDiverse"] == 0.0
+
+
+def test_a_human_who_lists_no_model_is_diverse() -> None:
+    items = copy.deepcopy(records())
+    test = by_id(items, TEST)
+    test["producedBy"] = HUMAN
+    del test["models"]
     assert values(items, scope=SCOPE)["intentCoverageDiverse"] == 0.5
+
+
+def test_a_human_who_used_the_same_model_is_not_diverse() -> None:
+    items = copy.deepcopy(records())
+    by_id(items, TEST).update(producedBy=HUMAN, models=[MODEL_A])
+    assert values(items, scope=SCOPE)["intentCoverageDiverse"] == 0.0
+
+
+def test_a_tool_that_lists_no_model_is_not_diverse() -> None:
+    items = copy.deepcopy(records())
+    test = by_id(items, TEST)
+    test["producedBy"] = f"{NS}/actors/ci-recorder@1.2"
+    del test["models"]
+    assert values(items, scope=SCOPE)["intentCoverageDiverse"] == 0.0
 
 
 OTHER = f"{NS}/intents/INT-143@1"
@@ -264,6 +364,17 @@ def test_the_release_subject_is_needed() -> None:
     ]
     with pytest.raises(CoverageError, match="release"):
         passport_coverage(statement)
+
+
+def test_a_release_of_several_builds_counts_evidence_for_what_the_decided_build_lists() -> None:
+    statement = json.loads((FIXTURES / "passport-several-builds.json").read_text(encoding="utf-8"))
+    ac2 = next(c for c in passport_coverage(statement).criteria if c.reference.endswith("#AC-2"))
+    assert ac2.reasons == (
+        (EVIDENCE, f"subject {CODE} is neither the release subject nor one of its inputs"),
+    )
+    by_id(statement["predicate"]["records"], BUILD)["inputs"].append(CODE)
+    ac2 = next(c for c in passport_coverage(statement).criteria if c.reference.endswith("#AC-2"))
+    assert ac2.counted == (EVIDENCE,)
 
 
 # --- in a passport and on the command line -------------------------------------------------------

@@ -1,5 +1,5 @@
 {
-  "ois": "0.1",
+  "ois": "0.2",
   "type": "intent",
   "id": "https://ois.acme.example/intents/INT-142",
   "createdAt": "2026-10-14T09:12:00Z",
@@ -8,6 +8,9 @@
   "status": "approved",
   "language": "en",
   "producedBy": "https://ois.acme.example/actors/requirement-agent@1.4",
+  "models": [
+    "https://ois.acme.example/actors/model-a@2026-09"
+  ],
   "source": "https://jira.acme.example/browse/PORTAL-1187",
   "risk": "high",
   "criteria": [

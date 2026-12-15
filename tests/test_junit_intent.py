@@ -25,6 +25,7 @@ INTENT = f"{NS}/intents/INT-7"
 PO = f"{NS}/actors/po-7f3a"
 QE = f"{NS}/actors/qe-2c9d"
 DEV = f"{NS}/actors/dev-agent@2.1"
+MODEL = f"{NS}/actors/coder@2"
 RUNTIME = f"{NS}/actors/agent-runtime@4.3"
 AT = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
 FILES = [
@@ -68,7 +69,7 @@ def git(root: Path, *args: str) -> str:
 
 def approved(with_decision: bool = False) -> Any:
     draft = {
-        "ois": "0.1",
+        "ois": "0.2",
         "type": "intent",
         "id": INTENT,
         "createdAt": "2026-10-29T08:00:00Z",
@@ -117,21 +118,26 @@ def bundle(*recorded: dict[str, Any]) -> dict[str, Any]:
 
     people = [records.actor(kind="human", name=n, created_at=AT, id=i) for n, i in
               [("PO", PO), ("QE", QE)]]  # fmt: skip
-    dev = records.actor(
-        kind="agent",
-        name="Dev agent",
-        version="2.1",
-        created_at=AT,
-        id=DEV.partition("@")[0],
-        models=[records.model("acme-ai:coder:2")],
-    )
     return {
-        "ois": "0.1",
+        "ois": "0.2",
         "type": "bundle",
         "id": f"{NS}/bundles/b",
         "createdAt": "2026-10-29T12:00:00Z",
-        "records": [*approved(with_decision=True), *people, dev, *recorded],
+        "records": [*approved(with_decision=True), *people, *agent_and_model(), *recorded],
     }
+
+
+def agent_and_model() -> list[dict[str, Any]]:
+    from ois_tools import records
+
+    dev = records.actor(
+        kind="agent", name="Dev agent", version="2.1", created_at=AT, id=DEV.partition("@")[0]
+    )
+    model = records.actor(
+        kind="model", name="coder", version="2", operator="acme-ai", created_at=AT,
+        id=MODEL.partition("@")[0],
+    )  # fmt: skip
+    return [dev, model]
 
 
 def violations(document: dict[str, Any]) -> list[str]:
@@ -301,12 +307,14 @@ def test_a_test_by_the_producer_of_its_subject_is_not_derived_from_the_intent(re
     from ois_tools import records
 
     build = records.artifact(
-        records.commit_source(repo), kind="build", produced_by=DEV, created_at=AT, namespace=NS
-    )
+        records.commit_source(repo), kind="build", produced_by=DEV, models=[MODEL],
+        created_at=AT, namespace=NS,
+    )  # fmt: skip
     recorded = run(
         repo,
         "pytest.xml",
         test_producer=DEV,
+        test_models=[MODEL],
         subject=build["id"],
         known=[build],
         written_from_intent=True,
@@ -314,6 +322,20 @@ def test_a_test_by_the_producer_of_its_subject_is_not_derived_from_the_intent(re
     assert results(recorded.records) == {"AC-1": ("pass", "unknown"), "AC-2": ("fail", "unknown")}
     assert any("both produced by" in note for note in recorded.notes)
     assert violations(bundle(build, *recorded.records)) == []
+
+
+def test_tests_written_by_an_agent_name_its_models(repo: Path) -> None:
+    recorded = run(
+        repo, "pytest.xml", test_producer=DEV, test_models=[MODEL], known=agent_and_model()
+    )
+    [test] = by_type(recorded.records, "artifact")
+    assert test["models"] == [MODEL]
+    assert violations(bundle(*recorded.records)) == []
+
+
+def test_tests_by_a_known_agent_without_its_models_are_refused(repo: Path) -> None:
+    with pytest.raises(ValueError, match=r"R19.*--test-model"):
+        run(repo, "pytest.xml", test_producer=DEV, known=agent_and_model())
 
 
 def test_a_retried_test_keeps_its_worst_result(repo: Path) -> None:

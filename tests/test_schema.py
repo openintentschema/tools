@@ -64,17 +64,17 @@ def test_formats_are_asserted() -> None:
 
 def test_failing_common_field_does_not_flag_other_common_fields() -> None:
     finding = load("finding.json")
-    finding["ois"] = "0.2"
+    finding["ois"] = "0.1"
     assert [path for path, _ in problems(finding)] == ["$.ois"]
 
 
 def test_unknown_property_is_reported_next_to_other_errors() -> None:
     finding = load("finding.json")
-    finding["ois"] = "0.2"
+    finding["ois"] = "0.1"
     finding["score"] = 7
     assert problems(finding) == [
         ("$", "Unevaluated properties are not allowed ('score' unexpected)"),
-        ("$.ois", "'0.1' was expected"),
+        ("$.ois", "'0.2' was expected"),
     ]
 
 

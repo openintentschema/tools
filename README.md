@@ -33,8 +33,9 @@ its rule and level (specification section 11.1):
 - **warning:** R8, R12 and R13 ask for a report; the input still conforms.
 - **info:** a SHOULD is not followed.
 
-**Status:** pre-alpha, targets specification v0.1. `ois validate` checks Appendix B and every rule
-of section 5 that can be checked from the records at hand (R1–R5, R8–R17) and passes all
+**Status:** pre-alpha, targets specification v0.2 (working draft 6); records of v0.1 are checked
+by `ois-tools` up to 0.16. `ois validate` checks Appendix B and every rule
+of section 5 that can be checked from the records at hand (R1–R5, R8–R19) and passes all
 conformance fixtures, signed ones included. Signatures are verified with keys you trust (Ed25519
 or ECDSA P-256) or, for keyless Sigstore signatures, against the trusted roots you choose. Up to
 version 0.5.0 the package was called `ois-validator`, with one command per tool
@@ -67,8 +68,8 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   aside, which fetches a trusted root).
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
-- Tags: `0.16.0`, `0.16` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.16.0 --owner openintentschema`.
+- Tags: `0.17.0`, `0.17` and `latest`. Each image carries a signed build provenance and an SBOM:
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.17.0 --owner openintentschema`.
 
 ## Official packages
 
@@ -85,7 +86,7 @@ the project. How to check where a download was built:
 Sigstore verification included:
 
 ```yaml
-- uses: openintentschema/tools/.github/actions/setup@v0.16.0   # pin the tag's commit SHA in production
+- uses: openintentschema/tools/.github/actions/setup@v0.17.0   # pin the tag's commit SHA in production
 - run: ois junit build/test-results/test/*.xml --namespace https://ois.acme.example --suite "Team Billing" --output ois-bundle.json
 ```
 
@@ -94,7 +95,7 @@ command:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.16.0/.gitlab/ci/ois.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.17.0/.gitlab/ci/ois.gitlab-ci.yml
 
 ois:
   extends: .ois-junit
@@ -217,6 +218,8 @@ ois junit build/test-results/test/*.xml --namespace https://ois.acme.example \
 - **Records** go to `.ois/`: evidence per test and key, and a test artifact per file. A test
   artifact already recorded there or in `--records` for the same file content is reused, so an
   agent runtime's context counts.
+- **`--test-model REF`**, repeatable, names the models behind a `--test-producer` that is an
+  agent (R19); `ois cucumber` and `ois measure` take it too.
 - **`derivedFrom: intent`** where R4 and R5 allow it, otherwise `unknown`. `--written-from-intent`
   declares the named criteria as the context of new test artifacts: self-declared (R12), so it
   counts in `intentCoverage` but not in `intentCoverageAttested`.
@@ -294,6 +297,13 @@ ois measure summary.json --intent https://ois.acme.example/intents/INT-9@1 \
   (`http_req_duration{expected_response:true}`), or for JMeter a column (`elapsed`, `Latency`,
   `Connect`, …), `samples` or `errors`, filtered with `{label:NAME}`; statistics `avg`, `min`,
   `med`, `max`, `p(N)`, `count` and `rate`.
+- **Conditions of the target** (specification section 4.2): the measure states its `statistic`
+  (`avg` is `mean`, `med` is `p50`, `p(95)` is `p95`) and the `window` the results cover, in whole
+  seconds: from the first sample to the end of the last for JMeter, the run's duration for a k6
+  `handleSummary`. `--window PT15M` states it for results that do not name it, and
+  `--environment production` where the test ran. Another statistic than the target asks for is
+  refused; a shorter or unknown window or another environment is noted, because such evidence
+  does not cover the criterion (Appendix D).
 - **Evidence** per criterion, with the value as the measure the target names (`ms` for times),
   `pass` if it meets the target, otherwise `fail`. A criterion without target is refused, and so
   is a unit the results state that differs from the target's; a value without unit, such as a
@@ -311,21 +321,31 @@ use for it, so a pipeline can pass it on:
 export OIS_NAMESPACE=https://ois.acme.example              # for derived ids, or --namespace
 
 CI=$(ois record actor --kind tool --name "CI build" --version 7)
-DEV=$(ois record actor --kind agent --name "Dev Agent" --version 2.1 --model acme-ai:coder:2026-09)
-CODE=$(ois record artifact src/invoice.py --kind code --produced-by "$DEV")
+MODEL=$(ois record actor --kind model --name coder --version 2026-09 --operator acme-ai)
+DEV=$(ois record actor --kind agent --name "Dev Agent" --version 2.1 --autonomy-level 2)
+CODE=$(ois record artifact src/invoice.py --kind code --produced-by "$DEV" --model "$MODEL")
 BUILD=$(ois record artifact dist/billing-2026.10.4-py3-none-any.whl --kind build \
   --location pkg:pypi/billing@2026.10.4 --produced-by "$CI" --input "$CODE")
 ois record decision --gate merge --subject "$CODE" --outcome passed --by "$CI"
 ```
 
+A person lets an agent decide a gate with a delegation, which the agent's decision then names:
+
+```bash
+MAY=$(ois record decision --gate delegation --subject "$DEV" --outcome approved --by "$PO" \
+  --grant-gate merge --grant-model "$MODEL" --valid-until 2026-12-31T00:00:00Z)
+ois record decision --gate merge --subject "$CODE" --outcome passed --by "$DEV" \
+  --model "$MODEL" --authority "$MAY"
+```
+
 | Command | Writes | Computed for you |
 | --- | --- | --- |
-| `actor` | a human, agent or tool | id from the name; the reference `<id>@<version>` |
+| `actor` | a human, agent, tool or model | id from the name; the reference `<id>@<version>`; `--autonomy-level` as the extension of the profile `autonomy/v0.1` |
 | `artifact FILE` | an artifact of any kind | `sha256`; for a committed file also `gitCommit`, location `git+<origin>@<HEAD>` and path |
 | `artifact --commit REPO` | the repository at `HEAD` | `gitCommit` and location |
 | `artifact --digest ALG:HEX` | an artifact with a known digest, such as an image | id from name and digest |
-| `evidence` | one result of one test for one criterion | id; measures from `--measure responseTimeP95=420ms` |
-| `decision` | a gate outcome | `subjectDigest` from the subject among the records (R1, R16) |
+| `evidence` | one result of one test for one criterion | id; measures from `--measure responseTime:p95:PT15M=420ms` (`NAME[:STATISTIC][:WINDOW]=VALUE`), `--environment` |
+| `decision` | a gate outcome, or a delegation with what it grants | `subjectDigest` from the subject among the records (R1, R16) |
 | `finding` | a defect or incident | id |
 | `supersede FILE` | the next record of a finding chain | id (the finding's id with `-r2`), `supersedes`, the unchanged fields |
 | `bundle INPUT...` | a self-contained bundle, to stdout or `--output` | each record once, validated |
@@ -339,6 +359,9 @@ ois record decision --gate merge --subject "$CODE" --outcome passed --by "$CI"
   well-known gates (specification section 4.6) and, for `finding-resolution`, that the deciding
   actor took no part in the resolution (R14). `supersede` refuses a second successor (R14).
   `decision` and `supersede` look up references in the output directory and in `--records`.
+- **Models and delegations.** An artifact produced by an agent and a decision made by one name
+  their models with `--model` (R19); without it the record is refused. A decision with
+  `--authority` is checked against its delegation: actor, gate, subject, models and period (R18).
 - Exit code 0 writes the record, 1 means it would break a rule and nothing is written, 2 means a
   file could not be read or an argument is malformed.
 
@@ -361,6 +384,9 @@ ois passport build .ois/ ci-bundles/ \
   same id are refused (R10).
 - The passport lists the latest approved version of each intent unless `--intent` names them, and
   embeds every input record. Its subject is the build artifact with its digest.
+- `--subject [NAME=]REF`, repeatable, lists the parts of a release as subjects instead: each is
+  the build or one of its inputs, so that the release decision covers it (R16), and is named by
+  its location unless `NAME` is given.
 - `--approve-release-by` adds a release decision for the build by that actor (R16). Leave it out
   when the records already carry an approved or passed one: the command then refuses to add a
   second. Exit code 1 means the passport would break a rule and nothing was written; warnings such as
@@ -374,7 +400,8 @@ ois passport build .ois/ ci-bundles/ \
 
 Intent coverage is the share of criteria in scope with counted evidence: passed, derived from the
 intent, for the released build or one of its inputs, not revoked, observed after its subject was
-created and, for a criterion with a target, meeting it (Appendix D). `ois coverage` shows per
+created and, for a criterion with a target, meeting it under its conditions: the same statistic,
+a window at least as long and the same environment (Appendix D). `ois coverage` shows per
 criterion what counts and why other evidence does not:
 
 ```bash
@@ -397,7 +424,14 @@ intentCoverageDiverse 0.5
 | `intentCoverage` | covered criteria in scope / criteria in scope |
 | `intentCoverageAttested` | only evidence whose test context is attested: recorded by another actor who signed the passport (R12) |
 | `intentCoverageWeighted` | criteria weighted by `criticality`: high 3, medium 2, low 1 |
-| `intentCoverageDiverse` | only evidence whose test and subject come from a human, or from agents on different models |
+| `intentCoverageDiverse` | only evidence whose test and subject both list models and share none by operator and name, or where one of the two lists none and was produced by a human |
+
+Evidence that misses a condition of its target is named with what the target asks for:
+
+```
+https://ois.acme.example/intents/INT-142@1#NFR-1  not covered
+    https://ois.acme.example/evidence/EV-9022: no measure responseTime p95 lte 500 over PT10M or longer in production
+```
 
 `--format markdown` writes tables for a CI job summary or a pull request comment, for example
 `>> "$GITHUB_STEP_SUMMARY"`; ids are shortened to their last part.
@@ -438,15 +472,16 @@ A profile adds rules for an industry (specification section 10.2). `ois validate
 profiles it knows when a record lists them in `profiles`, or when asked:
 
 ```bash
-ois validate passport.dsse.json --profile regulated/v0.1 --trusted-key keys/
+ois validate passport.dsse.json --profile regulated/v0.2 --trusted-key keys/
 ```
 
 | Rule | Violation |
 | --- | --- |
 | `regulated/P1` | an intent without `risk` |
-| `regulated/P2` | an intent approval or release decided by an agent or tool |
+| `regulated/P2` | an intent approval or release decided by an agent or tool, also under a delegation |
 | `regulated/P3` | a passport that is not signed |
 | `regulated/P4` | a production dataset as test input |
+| `autonomy/A1` | an agent without a level from 0 to 3 in `extensions`: an agent that lists `autonomy/v0.1`, or every agent with `--profile autonomy/v0.1` |
 
 P3 holds only once a passport is signed, so `ois passport build` and `ois sign` do not refuse an
 unsigned passport for it; `ois validate` reports it until it is signed.
@@ -496,7 +531,7 @@ jq .predicate passport.json > predicate.json  # actions/attest builds the statem
   with:
     subject-name: billing
     subject-digest: sha256:${{ steps.passport.outputs.digest }}   # the passport's subject
-    predicate-type: https://openintentschema.io/passport/v0.1
+    predicate-type: https://openintentschema.io/passport/v0.2
     predicate-path: predicate.json
 ```
 

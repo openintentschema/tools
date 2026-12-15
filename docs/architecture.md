@@ -33,7 +33,7 @@ input JSON ──► schema.check ──► conforms? ──no──► reports 
                                     │
                     ┌───────────────┴───────────────┐
                     ▼                               ▼
-             RECORD_RULES (R17)          CONTAINER_RULES (R1–R5, R8–R16)
+             RECORD_RULES (R17)          CONTAINER_RULES (R1–R5, R8–R19)
              any input                   bundles and passports only
                     └───────────────┬───────────────┘
                                     ▼
@@ -52,13 +52,13 @@ structure.
 | `schema.py` | Appendix B check of a record, a bundle or a passport statement. |
 | `document.py` | `Document`: the records of the input with their JSONPaths, reference resolution, every Ref-typed field. |
 | `rules.py` | One function per integrity rule, in rule order, registered in `RECORD_RULES` or `CONTAINER_RULES`. |
-| `digests.py` | Criterion and intent `sha256` over RFC 8785 (JCS), digest-set equality. |
+| `digests.py` | Criterion and intent `sha256` over RFC 8785 (JCS), the normal form of a statement, digest-set equality. |
 | `validator.py` | `validate()`: signatures, schema, then rules and profiles. |
 | `cli.py` | `ois`: the entry point; passes the arguments after the command name to that command's `main`. |
 | `validate_cli.py` | `ois validate`: exit 0 conforms, 1 violation (also a file that is not JSON, rule `json`), 2 unreadable file. |
 | `sarif.py` | SARIF 2.1.0 output of `ois validate`. |
 | `cucumber.py`, `cucumber_cli.py` | Gherkin scenarios as criteria (`ois intent from-gherkin`) and Cucumber runs as evidence (`ois cucumber`). |
-| `profiles.py` | Known profiles (`regulated/v0.1`) and their rules, applied when listed or asked for. |
+| `profiles.py` | Known profiles (`regulated/v0.2`, `autonomy/v0.1`) and their rules, applied when listed or asked for. |
 | `keyless.py` | Sigstore bundles: offline verification against trusted roots, certificate identity. |
 | `trust_cli.py` | `ois trust update`: a Sigstore trusted root through TUF, the only command with network access. |
 | `signing.py`, `sign_cli.py`, `key_cli.py` | DSSE envelopes: keys and key ids, signing, verification under trusted keys; `ois sign`, `ois key`. |
@@ -70,7 +70,7 @@ structure.
 | `passports.py`, `passport_cli.py` | `ois passport build`: collect records, assemble and validate a passport. |
 | `coverage.py`, `coverage_cli.py` | Intent coverage by the reference method of Appendix D and its variants; `ois coverage`. |
 | `records.py`, `record_cli.py` | `ois record`: artifacts, actors, evidence, decisions, findings, finding chains and bundles. |
-| `schemas/ois-0.1.schema.json` | Copy of Appendix B, shipped in the package. |
+| `schemas/ois-0.2.schema.json` | Copy of Appendix B, shipped in the package. |
 
 ## Design decisions
 
@@ -108,6 +108,28 @@ by the recorder.
 `signature` and the narrower R10 comparison (only intents ignore `status` and digests) came with
 draft 5 of the specification.
 
+**One version.** The tools check the specification version they were built for (`OIS_VERSION`,
+0.2 since draft 6) and reject records of another: section 7 counts each minor version of 0.x as
+its own major version. Records of v0.1 are checked with `ois-tools` up to 0.16.
+
+**Rules of draft 6.**
+
+- **R16** asks for one release decision whose build covers every statement subject, by its own
+  digest or that of an artifact in its `inputs`; `rules.released_build` finds it, and coverage
+  and `passports.build` use the same function. Inputs of inputs do not count, and two decisions
+  do not add up.
+- **R17** hashes a criterion over the normal form of its statement (`digests.normal_form`: NFC,
+  LF line ends, no trailing spaces or tabs, no empty lines at the start or end), so that a
+  reformatted statement keeps its digest.
+- **R18** reads a decision's `authority`: the delegation is an approved decision of the gate
+  `delegation` for the deciding actor, grants the gate and, where it limits them, the subject
+  and every model of the decision, and was decided before the decision and not ended by
+  `validUntil`. `grants.subjects` and `grants.models` are compared as written; they are not
+  references, so R10 does not ask for the records they name. A delegation by an agent is
+  reported as info.
+- **R19** asks an artifact produced by an agent and a decision made by one for `models`, and
+  every `models` entry to resolve to an actor of kind `model`.
+
 ## No network access
 
 No command opens a network connection, with one explicit exception: `ois trust update` fetches a
@@ -144,6 +166,10 @@ it to users.
 - **Defaults follow the rules.** Without `--intent`, each intent is listed in its latest approved
   version (R15); the subject is the build artifact's digest, so R16 can bind the release decision
   to it.
+- **Several subjects** (`--subject`) are taken only from the build and its direct inputs, which
+  is what the one release decision covers under R16; anything else is refused with that reason
+  before the passport is validated. A subject is named by its artifact's `location` unless the
+  caller names it.
 - **One release decision.** `--approve-release-by` adds the decision R16 asks for. When the
   records already carry an approved or passed release decision for the build, it is refused: a
   second one would name a second decider for a release that was already decided. A rejected one
@@ -243,6 +269,12 @@ for both: background steps, scenario steps, data tables, doc strings and outline
   converted; a value of unknown unit against a target with one is compared and noted.
 - **Percentiles** of JMeter samples are interpolated between closest ranks, as k6 does, so both
   tools give the same value for the same samples.
+- **Conditions of a target.** The measure carries the statistic that `STAT` names in the terms
+  of section 4.2 and the period the results cover, rounded down to whole seconds so that a run
+  never claims a longer window than it had. `result` stays the comparison of the value: whether
+  the evidence covers the criterion under the target's window and environment is Appendix D's
+  question, so a run that misses them is recorded and noted, not refused. Another statistic than
+  the target's is refused like another unit: it is a different quantity.
 
 ## CI building blocks
 
@@ -265,6 +297,11 @@ the whole document, as `fixtures/README.md` reads section 10.2. Rules a document
 once signed (`BEFORE_SIGNING`, P3) are left out where a document is checked before signing:
 `passports.build` and `ois sign`. `Document.enveloped` tells whether the input came in a signed
 envelope; whether the signature verifies is the `signature` rule's concern.
+
+`autonomy/v0.1` took over the autonomy level that the core schema carried up to draft 5: rule A1
+asks an agent for a level in the extension `io.openintentschema.autonomy`. It applies to the
+agents that list the profile, and to every agent when the verifier names it. P2 of
+`regulated/v0.2` is not met by a decision an agent made under a delegation.
 
 ## Keyless signatures
 
@@ -313,8 +350,13 @@ compares instead.
   own. With `--per-intent` the minimum is checked for each intent and not again for all criteria
   together: each of the four values is a ratio of sums over the intents, so it lies between
   their lowest and highest value.
-- **Diverse** follows the text literally: a human producer counts, two agents count if no model of
-  one shares provider and name with a model of the other, and a tool does not count.
+- **Diverse** follows the text literally: when the test and the subject both list `models`, they
+  count if no model of one shares `operator` and `name` with a model of the other, also where a
+  human produced one with a model; otherwise one of the two must list none and come from a
+  human. Two artifacts of tools therefore do not count.
+- **Conditions of a target.** Evidence meets a target only with a measure of the same statistic,
+  a window at least as long (`window_seconds`) and, on the evidence, the same environment; a
+  condition the target does not state is not asked for. The reason printed names all of them.
 - **Values** are rounded to four decimals. A declared value agrees if it is equal at its own
   precision (0.33 agrees with 0.3333).
 
@@ -337,7 +379,9 @@ actors, decisions and findings were written by hand. Design choices:
   `git+<origin>@<HEAD>` describe the same content. The location comes from `records.location_of`,
   which `ois junit` uses too and which strips credentials.
 - **Rules where the records at hand allow them.** Each record passes the schema and R17 before it
-  is written. `decision` resolves its subject among the output directory and `--records` as
+  is written. R18 and R19 are applied to the new record among the known ones (`_among`), so an
+  agent's artifact without `--model` or a decision outside its delegation is refused where it is
+  made. `decision` resolves its subject among the output directory and `--records` as
   validators do, copies the subject's digest (R1, R16) and checks the well-known gates of section
   4.6. For `finding-resolution` and `supersede` it applies R14: one successor per finding and a
   confirming actor who did not produce, record or decide any part of the resolution. Everything

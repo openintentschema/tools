@@ -33,6 +33,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--test-producer", required=True, metavar="ACTOR", help="who wrote the features"
     )
+    parser.add_argument(
+        "--test-model", action="append", default=[], metavar="REF",
+        help="a model the test producer ran on; needed when an agent wrote the features",
+    )  # fmt: skip
     parser.add_argument("--subject", metavar="REF", help="the code or build under test")
     parser.add_argument("--namespace", default=os.environ.get("OIS_NAMESPACE"))
     parser.add_argument("--repo", type=Path, default=Path("."), help="Git checkout of the features")
@@ -65,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
             report,
             intent=intent,
             test_producer=args.test_producer,
+            test_models=args.test_model,
+            known=found,
             namespace=args.namespace,
             repo=args.repo,
             created_at=_moment(args.at),

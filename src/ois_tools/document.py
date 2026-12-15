@@ -11,11 +11,11 @@ from ois_tools.schema import STATEMENT_TYPE
 Record = dict[str, Any]
 
 REFERENCE_FIELDS = {
-    "intent": ("producedBy", "supersedes"),
-    "artifact": ("producedBy", "inputs", "context", "contextRecordedBy"),
+    "intent": ("producedBy", "models", "supersedes"),
+    "artifact": ("producedBy", "models", "inputs", "context", "contextRecordedBy"),
     "actor": (),
     "evidence": ("criterion", "test", "subject", "inputs", "recordedBy"),
-    "decision": ("subject", "decidedBy", "evidence"),
+    "decision": ("subject", "decidedBy", "models", "authority", "evidence"),
     "finding": ("criterion", "intent", "subject", "reportedBy", "resolvedBy", "supersedes"),
 }
 PASSPORT_REFERENCE_FIELDS = ("intents", "scope", "issuedBy")
@@ -68,7 +68,8 @@ class Document:
     entries: list[Entry]
     container: bool = True  # False for a single record: no rules across records apply
     passport: Record | None = None  # the predicate, for passports
-    subjects: list[dict[str, str]] = field(default_factory=list)  # statement subject digests
+    # the digests of the statement's subjects, empty for a subject without one
+    subjects: list[dict[str, str]] = field(default_factory=list)
     signers: Signers = NOBODY  # who signed the envelope around it, as verified
     enveloped: bool = False  # in a DSSE envelope or Sigstore bundle with a signature
     _by_id: dict[str, list[Entry]] = field(default_factory=dict, repr=False)
@@ -87,9 +88,8 @@ class Document:
             # Appendix B covers only the predicate, so the statement's subject is read defensively.
             subject = document.get("subject")
             subjects = [
-                s["digest"]
+                s["digest"] if isinstance(s, dict) and isinstance(s.get("digest"), dict) else {}
                 for s in (subject if isinstance(subject, list) else [])
-                if isinstance(s, dict) and isinstance(s.get("digest"), dict)
             ]
             entries = _entries(predicate["records"], "$.predicate.records")
             return cls(entries, passport=predicate, subjects=subjects, signers=signers,

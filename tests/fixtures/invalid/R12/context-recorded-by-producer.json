@@ -1,11 +1,11 @@
 {
-  "ois": "0.1",
+  "ois": "0.2",
   "type": "bundle",
   "id": "https://ois.acme.example/bundles/B-2026-10-20-01",
   "createdAt": "2026-10-20T15:00:00Z",
   "records": [
     {
-      "ois": "0.1",
+      "ois": "0.2",
       "type": "actor",
       "id": "https://ois.acme.example/actors/junit-adapter",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -14,7 +14,7 @@
       "version": "0.3"
     },
     {
-      "ois": "0.1",
+      "ois": "0.2",
       "type": "actor",
       "id": "https://ois.acme.example/actors/billing-test-suite",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -23,7 +23,7 @@
       "version": "legacy"
     },
     {
-      "ois": "0.1",
+      "ois": "0.2",
       "type": "intent",
       "id": "https://ois.acme.example/intents/INT-900",
       "createdAt": "2026-10-20T06:00:00Z",
@@ -47,7 +47,7 @@
       ]
     },
     {
-      "ois": "0.1",
+      "ois": "0.2",
       "type": "artifact",
       "id": "https://ois.acme.example/artifacts/ART-501",
       "createdAt": "2026-10-20T06:00:00Z",
@@ -64,7 +64,7 @@
       "contextRecordedBy": "https://ois.acme.example/actors/billing-test-suite@legacy"
     },
     {
-      "ois": "0.1",
+      "ois": "0.2",
       "type": "evidence",
       "id": "https://ois.acme.example/evidence/EV-501",
       "createdAt": "2026-10-20T06:00:05Z",
@@ -76,7 +76,7 @@
       "recordedBy": "https://ois.acme.example/actors/junit-adapter@0.3"
     },
     {
-      "ois": "0.1",
+      "ois": "0.2",
       "type": "evidence",
       "id": "https://ois.acme.example/evidence/EV-502",
       "createdAt": "2026-10-20T06:00:05Z",

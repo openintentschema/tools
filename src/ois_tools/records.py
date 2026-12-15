@@ -15,9 +15,11 @@ from urllib.parse import urlsplit, urlunsplit
 
 import rfc8785
 
-from ois_tools import digests, rules
+from ois_tools import digests, rules, schema
 from ois_tools.document import Document, Entry
 from ois_tools.passports import PassportError, collect
+from ois_tools.profiles import AUTONOMY, AUTONOMY_EXTENSION
+from ois_tools.schema import OIS_VERSION
 from ois_tools.validator import validate
 
 Record = dict[str, Any]
@@ -30,6 +32,7 @@ GATES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "release": ("artifact", ("build",), ("approved", "rejected", "passed", "blocked", "waived")),
     "evidence-revocation": ("evidence", (), ("rejected",)),
     "finding-resolution": ("finding", (), ("approved", "rejected")),
+    "delegation": ("actor", (), ("approved", "rejected")),
 }
 DIGEST_REQUIRED = ("intent-approval", "release")
 
@@ -128,13 +131,19 @@ def artifact(
     context_recorded_by: str | None = None,
     classification: str | None = None,
     media_type: str | None = None,
+    models: Iterable[str] = (),
+    known: Iterable[Record] = (),
+    models_option: str = "--model",
 ) -> Record:
+    """`models` are the models the producer ran on; among the `known` records an agent's
+    artifact without them is refused (R19), naming `models_option`."""
     anchor = next(iter(source.digest.values()))
     fields: Record = {"kind": kind, "location": source.location}
     if source.path is not None:
         fields["path"] = source.path
     fields |= {"digest": dict(source.digest), "producedBy": produced_by}
     fields |= _present(
+        models=list(models),
         inputs=list(inputs),
         context=list(context),
         contextRecordedBy=context_recorded_by,
@@ -142,7 +151,8 @@ def artifact(
         mediaType=media_type,
     )
     name = id or _id(namespace, "artifacts", f"{_slug(source.name)}-{anchor[:12]}")
-    return _checked(_record("artifact", name, created_at, fields))
+    made = _checked(_record("artifact", name, created_at, fields))
+    return _among(made, known, rules.r19_models, option=models_option)
 
 
 def known_test(known: Iterable[Record], source: Source) -> Record | None:
@@ -176,38 +186,29 @@ def actor(
     id: str | None = None,
     namespace: str | None = None,
     version: str | None = None,
-    models: Iterable[Record] = (),
     identity: Record | None = None,
     operator: str | None = None,
     autonomy_level: int | None = None,
 ) -> Record:
-    """Each actor version is its own record (section 4.4); a changed agent is a new version."""
+    """Each actor version is its own record (section 4.4); a changed agent is a new version. An
+    autonomy level is written as the extension of the profile autonomy/v0.1."""
     subject = (identity or {}).get("subject", "")
     if kind == "human" and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", subject):
         raise RecordError(
             "a human's identity subject must not be an e-mail address (specification section "
             "12); use a pseudonymous subject or leave the identity out"
         )
-    listed = list(models)
+    if kind == "model" and not operator:
+        raise RecordError("a model names its provider: pass --operator")
+    if autonomy_level is not None and kind != "agent":
+        raise RecordError(f"an autonomy level is recorded for an agent, not for {_a(kind)}")
     fields: Record = {"kind": kind, "name": name}
-    fields |= _present(
-        version=version,
-        model=listed[0] if len(listed) == 1 else listed,
-        identity=identity,
-        operator=operator,
-        autonomyLevel=autonomy_level,
-    )
+    fields |= _present(version=version, identity=identity, operator=operator)
+    if autonomy_level is not None:
+        fields["profiles"] = [AUTONOMY]
+        fields["extensions"] = {AUTONOMY_EXTENSION: {"level": autonomy_level}}
     name_id = id or _id(namespace, "actors", _slug(name))
     return _checked(_record("actor", name_id, created_at, fields))
-
-
-def model(text: str) -> Record:
-    """`PROVIDER:NAME:VERSION`; the name may contain colons, as in `local:llama3:8b:q4`."""
-    provider, _, rest = text.partition(":")
-    name, _, version = rest.rpartition(":")
-    if not (provider and name and version):
-        raise RecordError(f"{text!r}: expected PROVIDER:NAME:VERSION, for example acme-ai:coder:3")
-    return {"provider": provider, "name": name, "version": version}
 
 
 def evidence(
@@ -225,6 +226,7 @@ def evidence(
     inputs: Iterable[str] = (),
     measures: Iterable[Record] = (),
     run: str | None = None,
+    environment: str | None = None,
 ) -> Record:
     fields: Record = {"criterion": criterion, "test": test}
     fields |= _present(subject=subject, inputs=list(inputs))
@@ -234,26 +236,54 @@ def evidence(
         "observedAt": _timestamp(observed_at),
         "recordedBy": recorded_by,
     }
-    fields |= _present(measures=list(measures), run=run)
+    fields |= _present(measures=list(measures), environment=environment, run=run)
     key = criterion.rpartition("#")[2]
     name = id or _id(namespace, "evidence", f"{key}-{_content_hash(fields)}")
     return _checked(_record("evidence", name, created_at, fields))
 
 
+def _observation(name: str) -> re.Pattern[str]:
+    """The pattern Appendix B gives a statistic or a window."""
+    return re.compile(schema.schema()["$defs"][name]["pattern"])
+
+
 def measurement(text: str) -> Record:
-    """`NAME=VALUE`: `responseTimeP95=420ms`, `coverage=87.5%`, `flaky=false`, `grade=B`."""
+    """`NAME=VALUE`: `responseTimeP95=420ms`, `coverage=87.5%`, `flaky=false`, `grade=B`. The
+    name may state how the value was observed, as `NAME:STATISTIC:WINDOW`:
+    `responseTime:p95:PT15M=420ms`."""
     match = re.fullmatch(r"([^=\s][^=]*)=(.+)", text)
     if match is None:
         raise RecordError(f"{text!r}: expected NAME=VALUE, for example responseTimeP95=420ms")
     name, value = match[1].strip(), match[2].strip()
+    observed: Record = {}
+    head, _, last = name.rpartition(":")
+    if head and _observation("window").fullmatch(last):
+        name, observed = head, {"window": last}
+        head, _, last = name.rpartition(":")
+    if head and _observation("statistic").fullmatch(last):
+        name, observed = head, {"statistic": last} | observed
     number = re.fullmatch(r"(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([^\d\s.+-]\S*)?", value)
     if number is not None:
         text_value = number[1]
         parsed = float(text_value) if any(c in text_value for c in ".eE") else int(text_value)
-        return {"name": name, "value": parsed} | ({"unit": number[2]} if number[2] else {})
+        unit = {"unit": number[2]} if number[2] else {}
+        return {"name": name, "value": parsed} | unit | observed
     if value in ("true", "false"):
-        return {"name": name, "value": value == "true"}
-    return {"name": name, "value": value}
+        return {"name": name, "value": value == "true"} | observed
+    return {"name": name, "value": value} | observed
+
+
+def grants(
+    *,
+    gates: Iterable[str],
+    subjects: Iterable[str] = (),
+    models: Iterable[str] = (),
+    valid_until: datetime | None = None,
+) -> Record:
+    """What a delegation grants (section 4.6)."""
+    until = _timestamp(valid_until) if valid_until is not None else None
+    granted = _present(subjects=list(subjects), models=list(models), validUntil=until)
+    return {"gates": list(gates)} | granted
 
 
 def decision(
@@ -272,9 +302,14 @@ def decision(
     rationale: str | None = None,
     policy: str | None = None,
     policy_version: str | None = None,
+    models: Iterable[str] = (),
+    authority: str | None = None,
+    grants: Record | None = None,
 ) -> Record:
     """A gate outcome. Its subject digest is taken from the subject among `records` unless given;
-    for an intent approval `ois intent approve` also seals the intent."""
+    for an intent approval `ois intent approve` also seals the intent. `models` are the models
+    the deciding actor ran on, `authority` the delegation it decided under, `grants` what a
+    delegation grants; among `records` a decision that breaks R18 or R19 is refused."""
     known = GATES.get(gate)
     outcomes = known[2] if known else ()
     if outcome is None:
@@ -288,6 +323,10 @@ def decision(
         )
     if gate == "evidence-revocation" and not rationale:
         raise RecordError("an evidence revocation states its rationale (R11)")
+    if gate == "delegation" and not (grants and grants.get("gates")):
+        raise RecordError("a delegation says which gates it grants: pass --grant-gate")
+    if gate != "delegation" and grants:
+        raise RecordError(f"only a delegation grants gates, not a {gate} decision")
 
     target = _find(records, subject)
     if target is not None and known is not None:
@@ -312,13 +351,15 @@ def decision(
     fields: Record = {"gate": gate, "subject": subject}
     fields |= _present(subjectDigest=digest)
     fields |= {"outcome": outcome, "decidedBy": decided_by, "decidedAt": at}
+    fields |= _present(models=list(models), authority=authority, grants=grants)
     if policy:
         fields["policy"] = {"id": policy} | ({"version": policy_version} if policy_version else {})
     fields |= _present(evidence=list(evidence), assessments=list(assessments), rationale=rationale)
     name = id or _id(
         namespace, "decisions", f"{_tail(subject)}-{_slug(gate)}-{_content_hash(fields)}"
     )
-    return _checked(_record("decision", name, decided_at, fields))
+    made = _checked(_record("decision", name, decided_at, fields))
+    return _among(made, records, rules.r18_delegation, rules.r19_models)
 
 
 def finding(
@@ -505,7 +546,13 @@ def _a(noun: str) -> str:
 
 
 def _record(type_: str, id_: str, created_at: datetime, fields: Record) -> Record:
-    return {"ois": "0.1", "type": type_, "id": id_, "createdAt": _timestamp(created_at), **fields}
+    return {
+        "ois": OIS_VERSION,
+        "type": type_,
+        "id": id_,
+        "createdAt": _timestamp(created_at),
+        **fields,
+    }
 
 
 def _checked(record: Record) -> Record:
@@ -513,6 +560,25 @@ def _checked(record: Record) -> Record:
     if problems:
         details = "; ".join(f"{r.path}: {r.message}" for r in problems)
         raise RecordError(f"the {record['type']} would not conform: {details}")
+    return record
+
+
+def _among(
+    record: Record, known: Iterable[Record], *checks: rules.Rule, option: str = "--model"
+) -> Record:
+    """The record, unless it breaks one of the rules among the records it is written next to.
+    `option` is how its models are passed."""
+    found = [*known, record]
+    path = f"$.records[{len(found) - 1}]"
+    document = Document([Entry(item, f"$.records[{i}]") for i, item in enumerate(found)])
+    problems = [
+        f"{report.rule}: {report.message}" + (f"; pass {option}" if report.path == path else "")
+        for check in checks
+        for report in check(document)
+        if report.level == "violation" and report.path.startswith(path)
+    ]
+    if problems:
+        raise RecordError("; ".join(problems))
     return record
 
 

@@ -10,6 +10,7 @@ import pytest
 from ois_tools import validate
 from ois_tools.intents import approve
 from ois_tools.passport_cli import main as passport_main
+from ois_tools.profiles import AUTONOMY
 from ois_tools.record_cli import main
 from ois_tools.records import (
     RecordError,
@@ -22,8 +23,8 @@ from ois_tools.records import (
     evidence,
     file_source,
     finding,
+    grants,
     measurement,
-    model,
     reference,
     supersede,
 )
@@ -33,6 +34,8 @@ AT = datetime(2026, 10, 28, 12, 0, tzinfo=UTC)
 CI = f"{NS}/actors/ci-build@7"
 QE = f"{NS}/actors/qe-2c9d"
 DEV = f"{NS}/actors/dev-agent@2.1"
+MODEL = f"{NS}/actors/coder@2026-09"
+PO = f"{NS}/actors/po-7f3a"
 ORIGIN = "https://git.acme.example/billing.git"
 
 
@@ -164,27 +167,75 @@ def test_an_artifact_needs_an_id_or_a_namespace(tmp_path: Path) -> None:
 # --- actors -----------------------------------------------------------------------------------
 
 
-def test_an_agent_with_its_model() -> None:
-    record = actor(
-        kind="agent",
-        name="Test Agent",
-        version="3.2",
-        models=[model("acme-ai:coder:2026-09")],
-        autonomy_level=1,
-        created_at=AT,
+def an_agent() -> dict[str, Any]:
+    return actor(kind="agent", name="Dev Agent", version="2.1", created_at=AT, namespace=NS)
+
+
+def a_model() -> dict[str, Any]:
+    return actor(
+        kind="model", name="coder", version="2026-09", operator="acme-ai", created_at=AT,
         namespace=NS,
-    )
-    assert record["id"] == f"{NS}/actors/test-agent"
-    assert record["model"] == {"provider": "acme-ai", "name": "coder", "version": "2026-09"}
+    )  # fmt: skip
+
+
+def a_person() -> dict[str, Any]:
+    return actor(kind="human", name="po-7f3a", created_at=AT, namespace=NS)
+
+
+def test_a_model_is_an_actor_of_its_own() -> None:
+    record = a_model()
+    assert record["id"] == f"{NS}/actors/coder"
+    assert (record["kind"], record["operator"]) == ("model", "acme-ai")
+    assert reference(record) == MODEL
+    assert validate(record).reports == []
+
+
+def test_a_model_names_its_provider() -> None:
+    with pytest.raises(RecordError, match="--operator"):
+        actor(kind="model", name="coder", version="2026-09", created_at=AT, namespace=NS)
+
+
+def test_an_agent_with_its_autonomy_level() -> None:
+    record = actor(
+        kind="agent", name="Test Agent", version="3.2", autonomy_level=1, created_at=AT,
+        namespace=NS,
+    )  # fmt: skip
     assert reference(record) == f"{NS}/actors/test-agent@3.2"
+    assert record["profiles"] == [AUTONOMY]
+    assert record["extensions"] == {"io.openintentschema.autonomy": {"level": 1}}
+    assert validate(record).reports == []
+
+
+def test_an_autonomy_level_is_recorded_for_an_agent() -> None:
+    with pytest.raises(RecordError, match="agent"):
+        actor(kind="tool", name="CI", version="7", autonomy_level=1, created_at=AT, namespace=NS)
+
+
+def test_an_artifact_names_the_models_its_producer_ran_on() -> None:
+    source = digest_source("sha256:" + "ab" * 32, location="pkg:oci/billing")
+    record = artifact(
+        source, kind="build", produced_by=DEV, models=[MODEL], created_at=AT, namespace=NS,
+        known=[an_agent(), a_model()],
+    )  # fmt: skip
+    assert record["models"] == [MODEL]
     assert validate(record).conforms
 
 
-def test_a_model_name_may_contain_colons() -> None:
-    expected = {"provider": "local", "name": "llama3:8b", "version": "q4"}
-    assert model("local:llama3:8b:q4") == expected
-    with pytest.raises(RecordError, match="PROVIDER:NAME:VERSION"):
-        model("coder")
+def test_an_artifact_by_a_known_agent_without_models_is_refused() -> None:
+    source = digest_source("sha256:" + "ab" * 32, location="pkg:oci/billing")
+    with pytest.raises(RecordError, match=r"R19.*--model"):
+        artifact(
+            source, kind="build", produced_by=DEV, created_at=AT, namespace=NS, known=[an_agent()]
+        )
+
+
+def test_an_artifact_that_lists_something_else_as_a_model_is_refused() -> None:
+    source = digest_source("sha256:" + "ab" * 32, location="pkg:oci/billing")
+    with pytest.raises(RecordError, match="R19"):
+        artifact(
+            source, kind="build", produced_by=DEV, models=[DEV], created_at=AT, namespace=NS,
+            known=[an_agent()],
+        )  # fmt: skip
 
 
 def test_tools_and_agents_need_a_version() -> None:
@@ -230,6 +281,43 @@ def test_evidence_for_a_criterion() -> None:
     assert validate(record).conforms
 
 
+def test_evidence_names_its_environment() -> None:
+    record = evidence(
+        criterion=f"{NS}/intents/INT-7@1#NFR-1",
+        test=f"{NS}/artifacts/T-1",
+        derived_from="unknown",
+        result="pass",
+        recorded_by=CI,
+        observed_at=AT,
+        created_at=AT,
+        namespace=NS,
+        measures=[measurement("responseTime:p95:PT15M=420ms")],
+        environment="production",
+    )
+    assert record["environment"] == "production"
+    assert validate(record).conforms
+
+
+def test_a_measurement_states_how_it_was_observed() -> None:
+    assert measurement("responseTime:p95:PT15M=420ms") == {
+        "name": "responseTime", "value": 420, "unit": "ms", "statistic": "p95", "window": "PT15M",
+    }  # fmt: skip
+    assert measurement("availability:rate:P30D=99.95%") == {
+        "name": "availability", "value": 99.95, "unit": "%", "statistic": "rate", "window": "P30D",
+    }  # fmt: skip
+    assert measurement("latency:mean=120ms") == {
+        "name": "latency", "value": 120, "unit": "ms", "statistic": "mean",
+    }  # fmt: skip
+    assert measurement("errors:PT10M=3") == {"name": "errors", "value": 3, "window": "PT10M"}
+    assert measurement("latency:p99.9=1s")["statistic"] == "p99.9"
+
+
+def test_a_colon_in_a_measurement_name_stays_unless_it_states_an_observation() -> None:
+    assert measurement("build:linux=ok") == {"name": "build:linux", "value": "ok"}
+    assert measurement("latency:median=1")["name"] == "latency:median"
+    assert measurement("uptime:P1M=1")["name"] == "uptime:P1M"  # months have no fixed length
+
+
 def test_measurements() -> None:
     assert measurement("coverage=87.5%") == {"name": "coverage", "value": 87.5, "unit": "%"}
     assert measurement("flaky=false") == {"name": "flaky", "value": False}
@@ -257,6 +345,103 @@ def test_a_decision_binds_the_digest_of_its_subject(tmp_path: Path) -> None:
     assert record["decidedAt"] == record["createdAt"] == "2026-10-28T12:00:00Z"
     assert record["id"].startswith(f"{NS}/decisions/{build['id'].rsplit('/', 1)[1]}-release-")
     assert validate(record).conforms
+
+
+def code_artifact() -> dict[str, Any]:
+    source = digest_source("gitCommit:" + "ab" * 20, location="git+https://git.acme.example/b.git")
+    return artifact(
+        source, kind="code", produced_by=DEV, models=[MODEL], created_at=AT, namespace=NS
+    )
+
+
+def a_delegation(**changes: Any) -> dict[str, Any]:
+    """The product owner lets the dev agent decide merges, on one model, for one day."""
+    fields: dict[str, Any] = {
+        "gate": "delegation",
+        "subject": DEV,
+        "outcome": "approved",
+        "decided_by": PO,
+        "decided_at": AT,
+        "records": [an_agent(), a_model(), a_person()],
+        "namespace": NS,
+        "grants": grants(
+            gates=["merge"], models=[MODEL], valid_until=datetime(2026, 10, 29, tzinfo=UTC)
+        ),
+    }
+    return decision(**(fields | changes))
+
+
+def test_a_decision_by_an_agent_names_its_models() -> None:
+    code = code_artifact()
+    record = decision(
+        gate="merge", subject=code["id"], outcome="passed", decided_by=DEV, decided_at=AT,
+        models=[MODEL], records=[code, an_agent(), a_model()], namespace=NS,
+    )  # fmt: skip
+    assert record["models"] == [MODEL]
+    assert validate(record).conforms
+
+
+def test_a_decision_by_a_known_agent_without_models_is_refused() -> None:
+    code = code_artifact()
+    with pytest.raises(RecordError, match=r"R19.*--model"):
+        decision(
+            gate="merge", subject=code["id"], outcome="passed", decided_by=DEV, decided_at=AT,
+            records=[code, an_agent()], namespace=NS,
+        )  # fmt: skip
+
+
+def test_a_delegation_says_what_it_grants() -> None:
+    record = a_delegation()
+    assert record["grants"] == {
+        "gates": ["merge"],
+        "models": [MODEL],
+        "validUntil": "2026-10-29T00:00:00Z",
+    }
+    assert validate(record).conforms
+    with pytest.raises(RecordError, match="--grant-gate"):
+        a_delegation(grants=None)
+
+
+def test_only_a_delegation_grants() -> None:
+    code = code_artifact()
+    with pytest.raises(RecordError, match="delegation"):
+        decision(
+            gate="merge", subject=code["id"], outcome="passed", decided_by=QE, decided_at=AT,
+            records=[code], namespace=NS, grants=grants(gates=["merge"]),
+        )  # fmt: skip
+
+
+def test_a_delegation_names_another_actor() -> None:
+    with pytest.raises(RecordError, match=r"R18.*itself"):
+        a_delegation(subject=PO)
+    with pytest.raises(RecordError, match="actor"):
+        code = code_artifact()
+        a_delegation(subject=code["id"], records=[code])
+
+
+def test_a_decision_under_a_delegation_names_it() -> None:
+    code, delegation = code_artifact(), a_delegation()
+    record = decision(
+        gate="merge", subject=code["id"], outcome="passed", decided_by=DEV, decided_at=AT,
+        models=[MODEL], authority=delegation["id"],
+        records=[code, an_agent(), a_model(), a_person(), delegation], namespace=NS,
+    )  # fmt: skip
+    assert record["authority"] == delegation["id"]
+    bundled = bundle(
+        [code, an_agent(), a_model(), a_person(), delegation, record], created_at=AT, namespace=NS
+    )
+    assert violations(bundled) == set()
+
+
+def test_a_decision_its_delegation_does_not_cover_is_refused() -> None:
+    code = code_artifact()
+    delegation = a_delegation(grants=grants(gates=["release"]))
+    with pytest.raises(RecordError, match=r"R18.*does not grant the gate merge"):
+        decision(
+            gate="merge", subject=code["id"], outcome="passed", decided_by=DEV, decided_at=AT,
+            models=[MODEL], authority=delegation["id"],
+            records=[code, an_agent(), a_model(), delegation], namespace=NS,
+        )  # fmt: skip
 
 
 def test_a_release_without_the_digest_is_refused() -> None:
@@ -642,13 +827,18 @@ def test_a_passport_from_recorded_records_only(
 
     po = record("actor", "--kind", "human", "--name", "po-7f3a")
     qe = record("actor", "--kind", "human", "--name", "qe-2c9d")
-    dev = record(
-        "actor", "--kind", "agent", "--name", "Dev Agent", "--version", "2.1",
-        "--model", "acme-ai:coder:2026-09",
+    coder = record(
+        "actor", "--kind", "model", "--name", "coder", "--version", "2026-09",
+        "--operator", "acme-ai",
     )  # fmt: skip
+    checker = record(
+        "actor", "--kind", "model", "--name", "checker", "--version", "2026-08",
+        "--operator", "other-ai",
+    )  # fmt: skip
+    dev = record("actor", "--kind", "agent", "--name", "Dev Agent", "--version", "2.1")
     tester = record(
         "actor", "--kind", "agent", "--name", "Test Agent", "--version", "1.0",
-        "--model", "acme-ai:tester:2026-09",
+        "--autonomy-level", "2",
     )  # fmt: skip
     ci = record("actor", "--kind", "tool", "--name", "CI build", "--version", "7")
     issuer = record("actor", "--kind", "tool", "--name", "Passport issuer", "--version", "1")
@@ -674,16 +864,18 @@ def test_a_passport_from_recorded_records_only(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(written))
 
-    code_artifact = record(
-        "artifact", str(repo / "src" / "invoice.py"), "--kind", "code", "--produced-by", dev
-    )
+    source = ["artifact", str(repo / "src" / "invoice.py"), "--kind", "code", "--produced-by", dev]
+    code, _, err = run([*source, *common, *at], capsys)
+    assert code == 1
+    assert "R19" in err and "--model" in err
+    code_artifact = record(*source, "--model", coder)
     (repo / "tests").mkdir()
     (repo / "tests" / "test_invoice.py").write_text("def test_rounding():\n    pass\n")
     git(repo, "add", ".")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "test")
     test_artifact = record(
         "artifact", str(repo / "tests" / "test_invoice.py"), "--kind", "test",
-        "--produced-by", tester, "--context", f"{NS}/intents/INT-7@1#AC-1",
+        "--produced-by", tester, "--model", checker, "--context", f"{NS}/intents/INT-7@1#AC-1",
     )  # fmt: skip
     record(
         "evidence", "--criterion", f"{NS}/intents/INT-7@1#AC-1", "--test", test_artifact,
@@ -697,6 +889,18 @@ def test_a_passport_from_recorded_records_only(
         "--produced-by", ci, "--input", code_artifact,
     )  # fmt: skip
     record("decision", "--gate", "release", "--subject", build, "--outcome", "approved", "--by", qe)
+    delegation = record(
+        "decision", "--gate", "delegation", "--subject", dev, "--outcome", "approved", "--by", po,
+        "--grant-gate", "merge", "--grant-subject", code_artifact, "--grant-model", coder,
+        "--valid-until", "2026-10-29T00:00:00Z",
+    )  # fmt: skip
+    merge = ["decision", "--gate", "merge", "--subject", code_artifact, "--outcome", "passed"]
+    merge += ["--by", dev, "--model", coder]
+    code, _, err = run([*merge, "--authority", delegation, *common, "--at", "2026-10-30T12:00:00Z"],
+                       capsys)  # fmt: skip
+    assert code == 1
+    assert "R18" in err and "ended at 2026-10-29T00:00:00Z" in err
+    record(*merge, "--authority", delegation)
 
     passport = tmp_path / "passport.json"
     code = passport_main(
@@ -714,4 +918,4 @@ def test_a_passport_from_recorded_records_only(
     bundle_path = tmp_path / "bundle.json"
     code, _, _ = run(["bundle", str(out), "--namespace", NS, "--output", str(bundle_path)], capsys)
     assert code == 0
-    assert len(json.loads(bundle_path.read_text())["records"]) == 13
+    assert len(json.loads(bundle_path.read_text())["records"]) == 17

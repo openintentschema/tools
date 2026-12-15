@@ -1,5 +1,5 @@
 {
-  "ois": "0.1",
+  "ois": "0.2",
   "type": "decision",
   "id": "https://ois.acme.example/decisions/DEC-80",
   "createdAt": "2026-10-19T12:00:00Z",

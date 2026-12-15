@@ -1,0 +1,9 @@
+{
+  "ois": "0.2",
+  "type": "actor",
+  "id": "https://ois.acme.example/actors/model-a",
+  "createdAt": "2026-09-01T08:00:00Z",
+  "kind": "model",
+  "name": "model-a",
+  "version": "2026-09"
+}

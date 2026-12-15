@@ -12,6 +12,7 @@ from typing import Any
 
 from ois_tools import records
 from ois_tools.authoring import AuthoringError, files, load
+from ois_tools.coverage import window_seconds
 from ois_tools.measures import record_run
 from ois_tools.passports import PassportError, collect
 from ois_tools.records import RecordError
@@ -38,12 +39,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--test", required=True, type=Path, help="the load test script or plan")
     parser.add_argument("--test-producer", required=True, metavar="ACTOR", help="who wrote it")
+    parser.add_argument(
+        "--test-model", action="append", default=[], metavar="REF",
+        help="a model the test producer ran on; needed when an agent wrote the test",
+    )  # fmt: skip
     parser.add_argument("--subject", metavar="REF", help="the code or build under test")
     parser.add_argument(
         "--written-from-intent",
         action="store_true",
         help="the test was written from the criteria it measures, without the code",
     )
+    parser.add_argument(
+        "--window", metavar="DURATION",
+        help="the period the results cover, e.g. PT10M (default: what the results name)",
+    )  # fmt: skip
+    parser.add_argument("--environment", help="where the test ran, e.g. production")
     parser.add_argument("--namespace", default=os.environ.get("OIS_NAMESPACE"))
     parser.add_argument("--location", help="location of the test (default: Git)")
     parser.add_argument("--run", metavar="URI", help="link to the pipeline run")
@@ -70,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
         found = collect(load(path) for path in files([*known, *args.records]))
         if not args.namespace:
             raise RecordError("pass --namespace or set OIS_NAMESPACE")
+        if args.window:
+            window_seconds(args.window)  # a malformed option, not a refused record
         intent = _intent(found, args.intent)
         recorded = record_run(
             content,
@@ -77,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
             measures=measures,
             test=args.test,
             test_producer=args.test_producer,
+            test_models=args.test_model,
             namespace=args.namespace,
             written_at=written_at,
             created_at=_moment(args.at),
@@ -85,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
             run=args.run,
             location=args.location,
             written_from_intent=args.written_from_intent,
+            window=args.window,
+            environment=args.environment,
         )
         for record in recorded.records:
             path, written = records.store(record, args.output_dir)

@@ -17,6 +17,7 @@ from gherkin.token_scanner import TokenScanner
 
 from ois_tools import records
 from ois_tools.records import KEY_PATTERN, Recorded
+from ois_tools.schema import OIS_VERSION
 
 Record = dict[str, Any]
 
@@ -65,6 +66,7 @@ def draft_intent(
     created_at: datetime,
     title: str | None = None,
     produced_by: str | None = None,
+    models: Iterable[str] = (),
     key_pattern: str = KEY_PATTERN,
     skipped: list[str] | None = None,
 ) -> Record:
@@ -104,7 +106,7 @@ def draft_intent(
         for criterion in criteria:
             del criterion["language"]
     intent: Record = {
-        "ois": "0.1",
+        "ois": OIS_VERSION,
         "type": "intent",
         "id": id,
         "createdAt": records._timestamp(created_at),
@@ -116,6 +118,8 @@ def draft_intent(
         intent["language"] = language
     if produced_by is not None:
         intent["producedBy"] = produced_by
+    if listed := list(models):
+        intent["models"] = listed
     intent["criteria"] = criteria
     return intent
 
@@ -140,6 +144,8 @@ def record_run(
     namespace: str,
     repo: Path,
     created_at: datetime,
+    test_models: Iterable[str] = (),
+    known: Iterable[Record] = (),
     subject: str | None = None,
     run: str | None = None,
     location: str | None = None,
@@ -151,7 +157,8 @@ def record_run(
     scenario that names a criterion of the approved `intent`. `report` is Cucumber Messages
     (NDJSON), Cucumber JSON or behave JSON; JSON holds no times, so its evidence is observed at
     `reported_at` (default `created_at`). `context_recorded_by` names the actor that ran the check
-    and signs, instead of the adapter."""
+    and signs, instead of the adapter. `test_models` are the models the test producer ran on,
+    needed when the `known` records show it is an agent (R19)."""
     if intent.get("status") != "approved":
         raise CucumberError("approve the intent first: evidence refers to an approved version")
     reference = f"{intent['id']}@{intent['version']}"
@@ -197,6 +204,9 @@ def record_run(
             namespace=namespace,
             context=context,
             context_recorded_by=(context_recorded_by or adapter_ref) if context else None,
+            models=test_models,
+            known=known,
+            models_option="--test-model",
         )
         recorded.records.append(test)
         for index, (key, same, result, finished) in enumerate(executions):

@@ -1,0 +1,11 @@
+{
+  "ois": "0.2",
+  "type": "decision",
+  "id": "https://ois.acme.example/decisions/DEC-880",
+  "createdAt": "2026-10-19T09:00:00Z",
+  "gate": "delegation",
+  "subject": "https://ois.acme.example/actors/merge-agent@4",
+  "outcome": "approved",
+  "decidedBy": "https://ois.acme.example/actors/po-7f3a",
+  "decidedAt": "2026-10-19T09:00:00Z"
+}

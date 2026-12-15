@@ -84,7 +84,7 @@ def test_seal_computes_section_6_4_digests() -> None:
 
 def test_seal_adds_the_constant_fields() -> None:
     sealed = seal(intent())
-    assert (sealed["ois"], sealed["type"]) == ("0.1", "intent")
+    assert (sealed["ois"], sealed["type"]) == ("0.2", "intent")
 
 
 def test_seal_does_not_change_its_input() -> None:
@@ -112,7 +112,7 @@ def test_approved_records_pass_r1_and_r17_in_a_bundle() -> None:
     approved, decision = approve(intent(), decided_by=PO, decided_at=AT)
     actors = [
         {
-            "ois": "0.1",
+            "ois": "0.2",
             "type": "actor",
             "id": PO,
             "createdAt": "2026-09-01T08:00:00Z",
@@ -120,18 +120,17 @@ def test_approved_records_pass_r1_and_r17_in_a_bundle() -> None:
             "name": "PO 7f3a",
         },
         {
-            "ois": "0.1",
+            "ois": "0.2",
             "type": "actor",
             "id": f"{NS}/actors/requirement-agent",
             "createdAt": "2026-09-01T08:00:00Z",
             "kind": "agent",
             "name": "Requirement agent",
             "version": "1.4",
-            "model": {"provider": "ExampleAI", "name": "model-a", "version": "2026-09"},
         },
     ]
     bundle = {
-        "ois": "0.1",
+        "ois": "0.2",
         "type": "bundle",
         "id": f"{NS}/bundles/B-1",
         "createdAt": "2026-10-14T11:00:00Z",
