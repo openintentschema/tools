@@ -5,6 +5,8 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+- `ois --help` says that `ois cucumber` records evidence for intents, not for one.
+
 ## 0.18.0 (2026-12-15)
 
 - `ois junit` and `ois cucumber` take `--intent` more than once. A key counts for the one

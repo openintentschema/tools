@@ -26,7 +26,7 @@ COMMANDS: dict[str, tuple[str, Callable[[list[str]], int]]] = {
         validate_cli.main,
     ),
     "junit": ("turn test reports into a bundle or evidence", junit_cli.main),
-    "cucumber": ("record a Cucumber run as evidence for an intent", cucumber_cli.main),
+    "cucumber": ("record a Cucumber run as evidence for intents", cucumber_cli.main),
     "measure": ("record load test results as measures for criteria", measure_cli.main),
     "intent": ("seal, approve, version and compare intents", intent_cli.main),
     "record": ("write actors, artifacts, evidence, decisions and findings", record_cli.main),

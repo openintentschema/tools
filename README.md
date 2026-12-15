@@ -202,7 +202,7 @@ nothing is written, 2 means a report or the Git checkout could not be read.
 The [getting started guide](https://openintentschema.io/getting-started/)
 walks through it step by step, including a CI example.
 
-### Evidence for an approved intent
+### Evidence for approved intents
 
 Tests that name a criterion key such as `AC-1` give evidence for that criterion of an approved
 intent, from any of these reports:
