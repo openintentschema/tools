@@ -1,29 +1,33 @@
 """Command line interface: ois coverage PASSPORT | ois coverage INPUT... --build REF
 
 Shows per criterion what counts and why other evidence does not; for a passport, checks the declared
-coverage."""
+coverage; with --min, fails below a minimum."""
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
 from ois_tools.authoring import AuthoringError, files, load
-from ois_tools.coverage import METHOD, Coverage, CoverageError, coverage, passport_coverage
+from ois_tools.coverage import METHOD, NAMES, Coverage, CoverageError, coverage, passport_coverage
 from ois_tools.keyless import is_sigstore_bundle, load_trusted_roots, open_sigstore_bundle
 from ois_tools.passports import PassportError, collect, latest_approved
 from ois_tools.schema import STATEMENT_TYPE
 from ois_tools.signing import SigningError, is_envelope, load_trusted, open_envelope
 
 EXIT_OK = 0
-EXIT_DIFFERS = 1
+EXIT_FAILED = 1  # a declared value differs, or a value is below its minimum
 EXIT_USAGE = 2
+
+# measurement, its value (None without criteria in scope), intent (None for all), minimum
+Below = tuple[str, float | None, str | None, float]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ois coverage",
-        description="Intent coverage by the reference method of Appendix D, per criterion, and "
-        "a check of the coverage a passport declares.",
+        description="Intent coverage by the reference method of Appendix D, per criterion, a "
+        "check of the coverage a passport declares and, with --min, of a minimum.",
     )
     parser.add_argument(
         "inputs", nargs="+", type=Path, metavar="INPUT",
@@ -35,6 +39,14 @@ def main(argv: list[str] | None = None) -> int:
         help="versioned intent (default: latest approved of each)",
     )  # fmt: skip
     parser.add_argument("--scope", action="append", help="criterion reference in scope")
+    parser.add_argument(
+        "--min", action="append", default=[], dest="minimums", metavar="NAME=VALUE",
+        help="exit with 1 if the measurement is below this share, e.g. intentCoverage=0.8",
+    )  # fmt: skip
+    parser.add_argument(
+        "--per-intent", action="store_true",
+        help="also show the coverage of each intent, and apply --min to each of them",
+    )  # fmt: skip
     parser.add_argument(
         "--format", choices=("text", "markdown"), default="text",
         help="markdown: tables for a CI job summary or a pull request comment",
@@ -56,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        minimums = _minimums(args.minimums)
         documents = [load(path) for path in files(args.inputs)]
         single = documents[0] if len(documents) == 1 else None
         statement = single
@@ -90,10 +103,14 @@ def main(argv: list[str] | None = None) -> int:
         m["name"] for m in result.measurements()
         if m["name"] in declared and not _agrees(declared[m["name"]], m["value"])
     ]  # fmt: skip
+    each = result.per_intent() if args.per_intent else {}
+    below = _below(result, each, minimums)
     if args.format == "markdown":
-        print(markdown(result, declared, differs), end="")
+        print(markdown(result, declared, differs, each, below), end="")
     else:
         _show(result)
+        for intent, part in each.items():
+            print("  ".join([intent, *(f"{m['name']} {m['value']}" for m in part.measurements())]))
         for measurement in result.measurements():
             name, value = measurement["name"], measurement["value"]
             print(f"{name} {value}" + (f" (declared {declared[name]})" if name in declared else ""))
@@ -102,20 +119,69 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"ois coverage: declared {name} {declared[name]}, computed {computed}", file=sys.stderr
         )
-    return EXIT_DIFFERS if differs else EXIT_OK
+    for name, value, of, minimum in below:
+        if value is None:
+            found = f"no criteria in scope, so {name} is"
+        else:
+            found = f"{name} {value}" + (f" of {of}" if of else "") + " is"
+        print(f"ois coverage: {found} below the minimum {minimum}", file=sys.stderr)
+    return EXIT_FAILED if differs or below else EXIT_OK
 
 
-def markdown(result: Coverage, declared: dict[str, object], differs: list[str]) -> str:
+def _minimums(pairs: list[str]) -> dict[str, float]:
+    minimums = {}
+    for pair in pairs:
+        name, separator, text = pair.partition("=")
+        if not separator:
+            raise CoverageError(f"write a minimum as NAME=VALUE, e.g. intentCoverage=0.8: {pair}")
+        if name not in NAMES:
+            raise CoverageError(f"no measurement {name}: one of {', '.join(NAMES)}")
+        try:
+            value = float(text)
+        except ValueError:
+            value = math.nan
+        if not 0 <= value <= 1:
+            raise CoverageError(f"a minimum is a share from 0 to 1, such as 0.8, not {text}")
+        minimums[name] = value
+    return minimums
+
+
+def _below(result: Coverage, each: dict[str, Coverage], minimums: dict[str, float]) -> list[Below]:
+    """Every value below its minimum: of each intent in `each`, or else of all criteria."""
+    if not result.criteria:
+        return [(name, None, None, minimum) for name, minimum in minimums.items()]
+    parts: list[tuple[str | None, Coverage]] = [*each.items()] if each else [(None, result)]
+    return [
+        (m["name"], m["value"], intent, minimums[m["name"]])
+        for intent, part in parts
+        for m in part.measurements()
+        if m["name"] in minimums and m["value"] < minimums[m["name"]]
+    ]
+
+
+def markdown(
+    result: Coverage,
+    declared: dict[str, object],
+    differs: list[str],
+    each: dict[str, Coverage] | None = None,
+    below: list[Below] | None = None,
+) -> str:
     """The coverage and each criterion as Markdown tables; ids shortened to their last part."""
     lines = ["### Intent coverage", ""]
     if not result.criteria:
-        return "\n".join([*lines, "No criteria in scope.", ""])
+        lines += ["No criteria in scope.", ""]
+        return "\n".join([*lines, *_below_list(below or [])])
     lines += ["| Measure | Value | Declared |", "| --- | --- | --- |"]
     for measurement in result.measurements():
         name = measurement["name"]
         stated = f"{_percent(declared[name])}" if name in declared else ""
         stated += ", differs" if name in differs else ""
         lines.append(f"| {name} | {_percent(measurement['value'])} | {stated} |")
+    if each:
+        lines += ["", f"| Intent | {' | '.join(NAMES)} |", "| --- |" + " --- |" * len(NAMES)]
+        for intent, part in each.items():
+            shares = " | ".join(_percent(m["value"]) for m in part.measurements())
+            lines.append(f"| `{_short(intent)}` | {shares} |")
     lines += ["", "| Criterion | Statement | Status | Evidence |", "| --- | --- | --- | --- |"]
     for criterion in result.criteria:
         statement = cell(criterion.statement)
@@ -129,7 +195,18 @@ def markdown(result: Coverage, declared: dict[str, object], differs: list[str]) 
             f"| `{_short(criterion.reference)}` | {statement} | {status} | "
             f"{evidence or 'no evidence'} |"
         )
-    return "\n".join([*lines, ""])
+    return "\n".join([*lines, "", *_below_list(below or [])])
+
+
+def _below_list(below: list[Below]) -> list[str]:
+    if not below:
+        return []
+    lines = ["Below the minimum:", ""]
+    for name, value, intent, minimum in below:
+        found = "has no criteria in scope" if value is None else f"is {_percent(value)}"
+        of = f" of `{_short(intent)}`" if intent else ""
+        lines.append(f"- {name}{of} {found}, the minimum is {_percent(minimum)}")
+    return [*lines, ""]
 
 
 def cell(text: str) -> str:

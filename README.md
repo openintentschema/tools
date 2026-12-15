@@ -23,7 +23,8 @@ keylessly through Sigstore, for example with GitHub Actions (below).
 
 The tools record and check; they do not enforce. Whether a merge or a release is blocked, for
 example below a coverage threshold or with an open critical finding, is the policy of the
-project's pipeline, which reads the commands' exit codes and figures.
+project's pipeline, which reads the commands' exit codes and figures; `ois coverage --min` turns
+its threshold into an exit code.
 
 `ois validate` checks OIS records, bundles and Quality Passports and reports every problem with
 its rule and level (specification section 11.1):
@@ -401,8 +402,34 @@ intentCoverageDiverse 0.5
 `>> "$GITHUB_STEP_SUMMARY"`; ids are shortened to their last part.
 
 A passport that lists several intents counts the criteria in scope of all of them together.
+
+`--min NAME=VALUE` makes a pipeline job fail below a minimum, a share from 0 to 1; repeat it for
+several measurements. `--per-intent` also shows the coverage of each intent and applies the
+minimum to each of them instead of to all criteria together, so that a well covered intent does
+not hide another:
+
+```bash
+ois coverage passport.json --per-intent --min intentCoverage=0.8
+```
+
+```
+https://ois.acme.example/intents/INT-142@1#AC-1  not covered
+    no evidence
+https://ois.acme.example/intents/INT-142@1#AC-2  covered  https://ois.acme.example/evidence/EV-9021
+https://ois.acme.example/intents/INT-142@1  intentCoverage 0.5  intentCoverageAttested 0.0  intentCoverageWeighted 0.5  intentCoverageDiverse 0.5
+intentCoverage 0.5 (declared 0.5)
+intentCoverageAttested 0.0
+intentCoverageWeighted 0.5
+intentCoverageDiverse 0.5
+ois coverage: intentCoverage 0.5 of https://ois.acme.example/intents/INT-142@1 is below the minimum 0.8
+```
+
+The command checks and reports; it records no decision. Without criteria in scope nothing is
+measured, and a minimum is not met.
+
 Exit code 1 means a declared value differs from the computed one, compared at the precision the
-passport declares; 2 means a file could not be read or the release subject is missing.
+passport declares, or a value is below its minimum; 2 means a file could not be read, the release
+subject is missing or a minimum is malformed.
 
 ## Profiles
 

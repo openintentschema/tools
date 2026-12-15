@@ -5,6 +5,10 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+- `ois coverage --min NAME=VALUE`: exit code 1 below a minimum, for a pipeline that blocks a
+  release on its coverage.
+- `ois coverage --per-intent`: the coverage of each intent, with the minimum applied to each of
+  them.
 - `ois junit --help` names every report format it reads; `ois passport build --help` says that
   `--approve-release-by` always adds a release decision.
 

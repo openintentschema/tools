@@ -296,6 +296,14 @@ compares instead.
   whose digest matches the statement subject, as R16 finds it.
 - **Attested** uses `rules.self_declared`, the reason R12 reports, with the key ids that signed
   the passport under trusted keys.
+- **A minimum is the pipeline's policy.** `--min` compares the rounded values with a share the
+  caller passes and sets the exit code. It writes no decision record and changes nothing in a
+  passport; the release decision stays with `ois record decision`. Without criteria in scope no
+  value exists, which does not meet a minimum.
+- **Per intent.** `Coverage.per_intent` applies Appendix D to each listed intent version on its
+  own. With `--per-intent` the minimum is checked for each intent and not again for all criteria
+  together: each of the four values is a ratio of sums over the intents, so it lies between
+  their lowest and highest value.
 - **Diverse** follows the text literally: a human producer counts, two agents count if no model of
   one shares provider and name with a model of the other, and a tool does not count.
 - **Values** are rounded to four decimals. A declared value agrees if it is equal at its own

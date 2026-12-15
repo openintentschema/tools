@@ -229,7 +229,11 @@ def test_a_human_producer_is_diverse() -> None:
     assert values(items, scope=SCOPE)["intentCoverageDiverse"] == 0.5
 
 
-def test_several_intents_are_counted_together() -> None:
+OTHER = f"{NS}/intents/INT-143@1"
+
+
+def two_intents() -> list[Record]:
+    """The worked example and a second intent, INT-143, with one criterion and no evidence."""
     items = copy.deepcopy(records())
     other = copy.deepcopy(next(r for r in items if r["type"] == "intent"))
     other["id"] = f"{NS}/intents/INT-143"
@@ -238,9 +242,19 @@ def test_several_intents_are_counted_together() -> None:
         criterion["digest"] = {"sha256": digests.criterion_sha256(criterion)}
     other["digest"] = {"sha256": digests.intent_sha256(other)}
     items.append(other)
-    result = coverage(items, subject=BUILD, intents=[INTENT, f"{NS}/intents/INT-143@1"])
+    return items
+
+
+def test_several_intents_are_counted_together() -> None:
+    result = coverage(two_intents(), subject=BUILD, intents=[INTENT, OTHER])
     assert len(result.criteria) == 4
     assert result.measurements()[0]["value"] == 0.25
+
+
+def test_coverage_per_intent() -> None:
+    result = coverage(two_intents(), subject=BUILD, intents=[INTENT, OTHER])
+    each = {intent: part.measurements()[0]["value"] for intent, part in result.per_intent().items()}
+    assert each == {INTENT: 0.3333, OTHER: 0.0}
 
 
 def test_the_release_subject_is_needed() -> None:
@@ -348,3 +362,115 @@ def test_markdown_escapes_table_cells() -> None:
     from ois_tools.coverage_cli import cell
 
     assert cell("a | b\nc") == "a \\| b c"
+
+
+# --- a minimum, and coverage per intent ----------------------------------------------------------
+
+
+def written(tmp_path: Path, items: list[Record]) -> str:
+    directory = tmp_path / ".ois"
+    directory.mkdir()
+    for index, record in enumerate(items):
+        (directory / f"{index}.ois.json").write_text(json.dumps(record), encoding="utf-8")
+    return str(directory)
+
+
+def test_cli_passes_at_the_minimum(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "passport.json"
+    path.write_text(json.dumps(passport()), encoding="utf-8")
+    assert main([str(path), "--min", "intentCoverage=0.5"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_cli_fails_below_a_minimum(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "passport.json"
+    path.write_text(json.dumps(passport()), encoding="utf-8")
+    args = [str(path), "--min", "intentCoverage=0.8", "--min", "intentCoverageAttested=0.5"]
+    assert main(args) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "ois coverage: intentCoverage 0.5 is below the minimum 0.8",
+        "ois coverage: intentCoverageAttested 0.0 is below the minimum 0.5",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("minimum", "message"),
+    [
+        ("0.8", "write a minimum as NAME=VALUE"),
+        ("coverage=0.8", "no measurement coverage: one of intentCoverage, "),
+        ("intentCoverage=80", "a minimum is a share from 0 to 1, such as 0.8, not 80"),
+        ("intentCoverage=high", "a minimum is a share from 0 to 1, such as 0.8, not high"),
+        ("intentCoverage=nan", "a minimum is a share from 0 to 1, such as 0.8, not nan"),
+    ],
+)
+def test_cli_refuses_a_malformed_minimum(
+    minimum: str, message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "passport.json"
+    path.write_text(json.dumps(passport()), encoding="utf-8")
+    assert main([str(path), "--min", minimum]) == 2
+    assert message in capsys.readouterr().err
+
+
+def test_cli_fails_a_minimum_without_criteria_in_scope(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = written(tmp_path, records())
+    scope = f"{NS}/intents/INT-999@1#AC-1"
+    assert main([directory, "--build", BUILD, "--scope", scope]) == 0
+    capsys.readouterr()
+    args = [directory, "--build", BUILD, "--scope", scope, "--min", "intentCoverage=0.1"]
+    assert main(args) == 1
+    assert capsys.readouterr().err == (
+        "ois coverage: no criteria in scope, so intentCoverage is below the minimum 0.1\n"
+    )
+
+
+def test_cli_shows_coverage_per_intent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    directory = written(tmp_path, two_intents())
+    args = [directory, "--build", BUILD, "--intent", INTENT, "--intent", OTHER, "--per-intent"]
+    assert main(args) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-6:] == [
+        f"{INTENT}  intentCoverage 0.3333  intentCoverageAttested 0.0  "
+        "intentCoverageWeighted 0.375  intentCoverageDiverse 0.3333",
+        f"{OTHER}  intentCoverage 0.0  intentCoverageAttested 0.0  "
+        "intentCoverageWeighted 0.0  intentCoverageDiverse 0.0",
+        "intentCoverage 0.25",
+        "intentCoverageAttested 0.0",
+        "intentCoverageWeighted 0.2727",
+        "intentCoverageDiverse 0.25",
+    ]
+
+
+def test_cli_applies_a_minimum_to_each_intent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = written(tmp_path, two_intents())
+    args = [directory, "--build", BUILD, "--intent", INTENT, "--intent", OTHER]
+    args += ["--min", "intentCoverage=0.2"]
+    assert main(args) == 0  # 0.25 for both together
+    capsys.readouterr()
+    assert main([*args, "--per-intent"]) == 1
+    assert capsys.readouterr().err == (
+        f"ois coverage: intentCoverage 0.0 of {OTHER} is below the minimum 0.2\n"
+    )
+
+
+def test_markdown_shows_each_intent_and_what_is_below_the_minimum(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = written(tmp_path, two_intents())
+    args = [directory, "--build", BUILD, "--intent", INTENT, "--intent", OTHER]
+    args += ["--per-intent", "--min", "intentCoverage=0.2", "--format", "markdown"]
+    assert main(args) == 1
+    out = capsys.readouterr().out
+    assert (
+        "| Intent | intentCoverage | intentCoverageAttested | intentCoverageWeighted | "
+        "intentCoverageDiverse |\n| --- | --- | --- | --- | --- |\n"
+        "| `INT-142@1` | 33.33 % | 0 % | 37.5 % | 33.33 % |\n"
+        "| `INT-143@1` | 0 % | 0 % | 0 % | 0 % |\n"
+    ) in out
+    assert out.endswith(
+        " |\n\nBelow the minimum:\n\n- intentCoverage of `INT-143@1` is 0 %, the minimum is 20 %\n"
+    )

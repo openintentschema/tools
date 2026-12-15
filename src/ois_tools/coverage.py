@@ -40,6 +40,7 @@ class CoverageError(ValueError):
 
 @dataclass(frozen=True)
 class Criterion:
+    intent: str  # <intent>@<version>
     reference: str  # <intent>@<version>#<key>
     statement: str
     weight: int
@@ -72,6 +73,13 @@ class Coverage:
             {"name": name, "value": round(value, 4), "method": METHOD}
             for name, value in zip(NAMES, fractions, strict=True)
         ]
+
+    def per_intent(self) -> dict[str, "Coverage"]:
+        """The criteria of each intent version on their own, in the order listed."""
+        grouped: dict[str, list[Criterion]] = {}
+        for criterion in self.criteria:
+            grouped.setdefault(criterion.intent, []).append(criterion)
+        return {intent: Coverage(tuple(criteria)) for intent, criteria in grouped.items()}
 
 
 def passport_coverage(
@@ -167,6 +175,7 @@ def _criterion(document: Document, intent: Record, required: Record, release: Re
         if _diverse(document, test, document.record(evidence["subject"]) or {}):
             diverse.append(evidence["id"])
     return Criterion(
+        intent=f"{intent['id']}@{intent['version']}",
         reference=f"{intent['id']}@{intent['version']}#{required['key']}",
         statement=required["statement"],
         weight=WEIGHTS.get(required.get("criticality", ""), 1),
