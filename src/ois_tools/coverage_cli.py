@@ -237,11 +237,13 @@ def _show(result: Coverage) -> None:
 
 
 def _agrees(declared: object, computed: float) -> bool:
-    """Equal at the precision the passport declares: 0.33 agrees with 0.3333."""
+    """Equal at the precision the passport declares, two to four decimals: 0.33 agrees with
+    0.3333, 0.3 and 0 do not."""
     if not isinstance(declared, int | float) or isinstance(declared, bool):
         return False
     text = repr(float(declared))
-    decimals = len(text.partition(".")[2].rstrip("0")) if "e" not in text else 4
+    written = len(text.partition(".")[2].rstrip("0")) if "e" not in text else 4
+    decimals = min(4, max(2, written))
     return round(computed, decimals) == round(float(declared), decimals)
 
 

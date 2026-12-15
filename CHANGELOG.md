@@ -5,6 +5,11 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.18.1 (2026-12-15)
+
+- `ois coverage`: a declared value is compared at two decimals or more. Before, a value
+  written without decimals was compared after rounding to a whole number, so a passport that
+  declared `intentCoverage` 1.0 agreed with a computed 0.6, and 0.0 with 0.4.
 - `ois --help` says that `ois cucumber` records evidence for intents, not for one.
 
 ## 0.18.0 (2026-12-15)
