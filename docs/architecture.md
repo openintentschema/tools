@@ -362,7 +362,8 @@ compares instead.
   a window at least as long (`window_seconds`) and, on the evidence, the same environment; a
   condition the target does not state is not asked for. The reason printed names all of them.
 - **Values** are rounded to four decimals. A declared value agrees if it is equal at its own
-  precision (0.33 agrees with 0.3333).
+  precision, two decimals at least (0.33 agrees with 0.3333). JSON does not tell `1.0` from `1`,
+  so a precision below two decimals would let a declared 1.0 agree with a computed 0.6.
 
 ## Recording the other records
 

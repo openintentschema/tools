@@ -442,6 +442,18 @@ def test_cli_rounds_to_the_declared_precision(tmp_path: Path) -> None:
     assert main([str(path)]) == 0
 
 
+@pytest.mark.parametrize("declared", [0.0, 0.3, 1, 0.34])
+def test_cli_does_not_round_a_declared_value_to_fewer_than_two_decimals(
+    tmp_path: Path, declared: float
+) -> None:
+    statement = passport()
+    del statement["predicate"]["scope"]  # computed: 0.3333
+    statement["predicate"]["assessments"][0]["value"] = declared
+    path = tmp_path / "passport.json"
+    path.write_text(json.dumps(statement), encoding="utf-8")
+    assert main([str(path)]) == 1
+
+
 def test_cli_on_records_before_the_passport(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

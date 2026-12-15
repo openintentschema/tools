@@ -478,7 +478,7 @@ The command checks and reports; it records no decision. Without criteria in scop
 measured, and a minimum is not met.
 
 Exit code 1 means a declared value differs from the computed one, compared at the precision the
-passport declares, or a value is below its minimum; 2 means a file could not be read, the release
+passport declares but at no fewer than two decimals, or a value is below its minimum; 2 means a file could not be read, the release
 subject is missing or a minimum is malformed.
 
 ## Profiles
