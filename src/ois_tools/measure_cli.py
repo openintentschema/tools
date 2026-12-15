@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
             raise RecordError("pass --namespace or set OIS_NAMESPACE")
         if args.window:
             window_seconds(args.window)  # a malformed option, not a refused record
-        intent = _intent(found, args.intent)
+        [intent] = records.intents_among(found, [args.intent])
         recorded = record_run(
             content,
             intent=intent,
@@ -128,18 +128,6 @@ def main(argv: list[str] | None = None) -> int:
 
 def _unit(item: dict[str, Any]) -> str:
     return f" {item['unit']}" if item.get("unit") else ""
-
-
-def _intent(found: list[dict[str, Any]], reference: str) -> dict[str, Any]:
-    base, _, version = reference.partition("@")
-    for record in found:
-        if (
-            record["type"] == "intent"
-            and record["id"] == base
-            and str(record["version"]) == version
-        ):
-            return record
-    raise RecordError(f"{reference} is not among the records (--records, --output-dir)")
 
 
 def _moment(text: str | None) -> datetime:

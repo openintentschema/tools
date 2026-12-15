@@ -1,7 +1,8 @@
 """Gherkin and Cucumber runs. Real runs of rounding.feature (AC-1, AC-2 pass; AC-3 fails; AC-4
 undefined; one scenario without key): rounding.ndjson from cucumber-js 13.3.0; cucumber-jvm 8.0.4
 messages and JSON; JSON of cucumber-js 13.3.0, Godog 0.16.0, pytest-bdd 9.0.0 and behave 1.3.3
-(error texts shortened)."""
+(error texts shortened). two-intents/: a run of cucumber-js 13.3.0 on a feature tagged @INT-7,
+one tagged @INT-8 and one without an intent, whose second scenario is tagged @INT-9."""
 
 import json
 import shutil
@@ -139,7 +140,7 @@ def test_step_statuses_to_a_result(statuses: list[str], result: str) -> None:
 def run(repo: Path, intent: dict[str, Any], report: str = "rounding.ndjson", **options: Any) -> Any:
     text = (HERE / report).read_text(encoding="utf-8")
     return record_run(
-        text, intent=intent, test_producer=QE, namespace=NS, repo=repo, created_at=AT, **options
+        text, intents=[intent], test_producer=QE, namespace=NS, repo=repo, created_at=AT, **options
     )
 
 
@@ -185,6 +186,128 @@ def test_the_intent_must_be_approved(repo: Path) -> None:
     draft = draft_intent([FEATURE], id=INTENT, created_at=AT)
     with pytest.raises(CucumberError, match="approve"):
         run(repo, draft)
+
+
+# --- several intents ----------------------------------------------------------------------------
+
+TWO = HERE / "two-intents"
+REMINDERS = f"{NS}/intents/INT-8"
+ARCHIVE = f"{NS}/intents/INT-9"
+
+
+@pytest.fixture
+def two(tmp_path: Path) -> Path:
+    root = tmp_path / "billing"
+    shutil.copytree(TWO, root / "features", ignore=shutil.ignore_patterns("*.ndjson"))
+    commit = ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init"]
+    origin = ["remote", "add", "origin", "https://git.acme.example/billing.git"]
+    for args in (["init", "-q"], origin, ["add", "."], commit):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+    return root
+
+
+def intent_from(name: str, id: str, approve_it: bool = True) -> dict[str, Any]:
+    feature = (TWO / f"{name}.feature").read_text(encoding="utf-8")
+    draft = draft_intent([feature], id=id, created_at=AT)
+    return approve(draft, decided_by=PO, decided_at=AT)[0] if approve_it else draft
+
+
+def run_two(repo: Path, intents: list[dict[str, Any]], **options: Any) -> Any:
+    report = (TWO / "report.ndjson").read_text(encoding="utf-8")
+    options.setdefault("known", [intent_from("rounding", ARCHIVE, approve_it=False)])
+    return record_run(
+        report, intents=intents, test_producer=QE, namespace=NS, repo=repo, created_at=AT, **options
+    )
+
+
+def derived(records: list[dict[str, Any]]) -> dict[str, str]:
+    return {
+        e["criterion"].removeprefix(f"{NS}/intents/"): e["derivedFrom"]
+        for e in by_type(records, "evidence")
+    }
+
+
+def test_a_feature_names_its_intent_by_a_tag(two: Path) -> None:
+    both = [intent_from("rounding", INTENT), intent_from("reminders", REMINDERS)]
+    recorded = run_two(two, both)
+    assert derived(recorded.records) == {
+        "INT-7@1#AC-1": "intent",
+        "INT-7@1#AC-2": "intent",
+        "INT-8@1#AC-1": "intent",
+        "INT-8@1#AC-3": "intent",
+    }
+    contexts = {t["path"]: t["context"] for t in by_type(recorded.records, "artifact")}
+    assert contexts == {
+        "features/rounding.feature": [f"{INTENT}@1#AC-1", f"{INTENT}@1#AC-2"],
+        "features/reminders.feature": [f"{REMINDERS}@1#AC-1", f"{REMINDERS}@1#AC-3"],
+    }
+    assert recorded.unmatched == [
+        "features/archive.feature: An archived invoice keeps its total "
+        "(AC-1 is a criterion of INT-7 and INT-8; name one of them with the key)"
+    ]
+    assert recorded.other_intents == 1  # tagged @INT-9
+
+
+def test_a_scenario_for_an_intent_of_another_run_gives_no_evidence(two: Path) -> None:
+    known = [intent_from("reminders", REMINDERS), intent_from("rounding", ARCHIVE)]
+    recorded = run_two(two, [intent_from("rounding", INTENT)], known=known)
+    evidence = by_type(recorded.records, "evidence")
+    assert sorted(e["criterion"].removeprefix(f"{INTENT}@1#") for e in evidence) == [
+        "AC-1",
+        "AC-1",  # archive.feature names no intent
+        "AC-2",
+    ]
+    assert recorded.other_intents == 3
+
+
+def test_a_scenario_with_two_key_tags_gives_no_evidence_and_the_run_goes_on(two: Path) -> None:
+    both = [intent_from("rounding", INTENT), intent_from("reminders", REMINDERS)]
+    recorded = run_two(two, both, known=[])  # INT-9 is no intent among the records
+    assert len(by_type(recorded.records, "evidence")) == 4
+    assert (
+        "features/archive.feature: An archived invoice gets no reminder "
+        "(several key tags: INT-9, AC-1)" in recorded.unmatched
+    )
+
+
+def test_a_scenario_may_name_its_intent_itself(two: Path) -> None:
+    feature = two / "features" / "archive.feature"
+    feature.write_text(feature.read_text("utf-8").replace("@INT-9", "@INT-8"), "utf-8")
+    commit = ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "tag"]
+    subprocess.run(["git", "-C", str(two), *commit], check=True, capture_output=True)
+    report = (TWO / "report.ndjson").read_text("utf-8").replace("@INT-9", "@INT-8")
+    both = [intent_from("rounding", INTENT), intent_from("reminders", REMINDERS)]
+    recorded = record_run(
+        report, intents=both, test_producer=QE, namespace=NS, repo=two, created_at=AT
+    )
+    ac1 = [e for e in by_type(recorded.records, "evidence") if "INT-8@1#AC-1" in e["criterion"]]
+    assert sorted(e["derivedFrom"] for e in ac1) == ["intent", "unknown"]  # archive differs
+    assert recorded.other_intents == 0
+
+
+def test_from_gherkin_leaves_out_the_tag_that_names_the_intent() -> None:
+    tagged = FEATURE.replace("@AC-1 @smoke", "@INT-7 @AC-1")
+    intent = draft_intent([tagged], id=INTENT, created_at=AT)
+    assert [c["key"] for c in intent["criteria"]] == ["AC-1", "AC-2", "AC-3", "AC-4"]
+
+
+def test_cli_records_every_approved_intent_without_naming_one(
+    two: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / ".ois"
+    (out / "intents").mkdir(parents=True)
+    for name, intent in [
+        ("INT-7-v1", intent_from("rounding", INTENT)),
+        ("INT-8-v1", intent_from("reminders", REMINDERS)),
+        ("INT-9-v1", intent_from("rounding", ARCHIVE, approve_it=False)),
+    ]:
+        (out / "intents" / f"{name}.ois.json").write_text(json.dumps(intent), encoding="utf-8")
+    args = ["cucumber", str(TWO / "report.ndjson"), "--test-producer", QE, "--namespace", NS]
+    assert ois([*args, "--repo", str(two), "--output-dir", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert "ois cucumber: 4 results: 4 derived from the intent, 0 not\n" in err
+    assert "ois cucumber: 1 scenario for another intent among the records\n" in err
+    assert "AC-1 is a criterion of INT-7 and INT-8" in err
 
 
 # --- command line and a passport ------------------------------------------------------------------
@@ -369,7 +492,7 @@ def test_a_json_report_needs_its_feature_files(tmp_path: Path) -> None:
 def test_an_unknown_report_is_refused(repo: Path, tmp_path: Path) -> None:
     (tmp_path / "x.json").write_text('{"suites": []}', encoding="utf-8")
     with pytest.raises(CucumberError, match="not Cucumber Messages, Cucumber JSON or behave JSON"):
-        record_run((tmp_path / "x.json").read_text(), intent=approved(), test_producer=QE,
+        record_run((tmp_path / "x.json").read_text(), intents=[approved()], test_producer=QE,
                    namespace=NS, repo=repo, created_at=AT)  # fmt: skip
 
 
@@ -426,5 +549,5 @@ def test_a_scenario_behave_skips_while_running_is_skipped(tmp_path: Path) -> Non
 def test_messages_without_a_scenario_hold_no_execution(repo: Path) -> None:
     meta = (HERE / "rounding.ndjson").read_text(encoding="utf-8").splitlines()[0]
     with pytest.raises(CucumberError, match="no executed scenario"):
-        record_run(meta, intent=approved(), test_producer=QE, namespace=NS, repo=repo,
+        record_run(meta, intents=[approved()], test_producer=QE, namespace=NS, repo=repo,
                    created_at=AT)  # fmt: skip

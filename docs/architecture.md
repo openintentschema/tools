@@ -235,6 +235,10 @@ for both: background steps, scenario steps, data tables, doc strings and outline
 
 - **The key is a tag**, matched by `--key-pattern` (default `KEY-1` style), so it stays stable
   across versions while scenario names change.
+- **The intent is a tag too** when a run is for several intents: the last part of the intent's
+  id, on the feature, a rule or the scenario, since Gherkin tags are inherited. The rules are
+  those of `ois junit`. Such a tag fits the default key pattern, so it is left out when the key
+  is read; without that, `@INT-7 @AC-1` on one scenario was refused as two keys.
 - **Derived from the intent** only when the rendered scenario equals the approved criterion's
   statement. That comparison is what `ois cucumber` observes, so it is `contextRecordedBy` of the
   test artifact and its context lists only those criteria (R4, R12). The adapter actor has no
@@ -424,6 +428,11 @@ With `--intent`, `record_run` writes evidence for approved intents instead (Leve
   names an intent among the records that the run is not for counts for no other intent. Without
   that, a run for `INT-7` took a test titled `INT-8 AC-1` as evidence for `AC-1` of `INT-7`.
   Two versions of one intent cannot be told apart by name and are refused in one run.
+- **Without `--intent`** the run is for each intent among the records in its latest approved
+  version, as `ois passport build` lists them, so a pipeline does not change when an intent is
+  added or gets a new version. `--test-producer` then selects this mode; `--suite` alone still
+  gives the Level 1 bundle. `records.intents_among`, `by_name` and `criterion_of` hold these
+  rules for `ois junit` and `ois cucumber`.
 - **One artifact per file.** The context of a new test artifact holds every criterion its tests
   name, of all intents of the run. Recording the intents in separate runs gives the file the
   context of the first run only (a known artifact is reused), so evidence for the others says

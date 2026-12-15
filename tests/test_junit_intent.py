@@ -302,7 +302,7 @@ def test_a_key_of_several_intents_without_an_intent_gives_no_evidence(repo: Path
     recorded = run(repo, TWO, intents=[approved(), reminders()])
     assert (
         "tests.test_reminders.test_names_no_intent: AC-1 is a criterion of INT-7 and INT-8; "
-        "name one of them in the test" in recorded.unmatched
+        "name one of them with the key" in recorded.unmatched
     )
 
 
@@ -472,8 +472,47 @@ def test_cli_records_evidence_for_several_intents(
     err = capsys.readouterr().err
     assert "ois junit: 4 results: 4 derived from the intent, 0 not\n" in err
     assert "ois junit: 1 test without a criterion key\n" in err
-    assert "AC-1 is a criterion of INT-7 and INT-8; name one of them in the test\n" in err
+    assert "AC-1 is a criterion of INT-7 and INT-8; name one of them with the key\n" in err
     assert len(list((out / "artifacts").iterdir())) == 2
+
+
+def test_cli_records_every_approved_intent_without_naming_one(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "ois"
+    write_intent(out)
+    (out / "intents" / "INT-8-v1.ois.json").write_text(json.dumps(reminders()), encoding="utf-8")
+    args = ["junit", str(HERE / TWO), "--test-producer", QE, "--namespace", NS]
+    assert ois([*args, "--repo", str(repo), "--output-dir", str(out)]) == 0
+    assert "ois junit: 4 results: 0 derived from the intent, 4 not\n" in capsys.readouterr().err
+    criteria = {
+        json.loads(path.read_text("utf-8"))["criterion"] for path in (out / "evidence").iterdir()
+    }
+    assert f"{REMINDERS}@1#AC-3" in criteria
+
+
+def test_cli_without_an_approved_intent_is_refused(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "ois"
+    (out / "intents").mkdir(parents=True)
+    draft = approved() | {"status": "draft"}
+    (out / "intents" / "INT-7-v1.ois.yaml").write_text(json.dumps(draft), encoding="utf-8")
+    args = ["junit", str(HERE / TWO), "--test-producer", QE, "--namespace", NS]
+    assert ois([*args, "--repo", str(repo), "--output-dir", str(out)]) == 1
+    assert "no approved intent among the records" in capsys.readouterr().err
+
+
+def test_without_a_name_each_intent_is_taken_in_its_latest_approved_version() -> None:
+    from ois_tools import records
+
+    second = approved(version=2)
+    draft = approved(version=3) | {"status": "draft"}
+    found = [approved(), second, draft, reminders()]
+    assert records.intents_among(found, []) == [second, reminders()]
+    assert records.intents_among(found, [f"{INTENT}@1", f"{INTENT}@1"]) == [approved()]
+    with pytest.raises(ValueError, match="INT-9@1 is not among the records"):
+        records.intents_among(found, [f"{NS}/intents/INT-9@1"])
 
 
 def test_cli_counts_the_tests_for_other_intents(
@@ -511,7 +550,7 @@ def test_cli_intent_mode_needs_a_test_producer_and_no_output(
     for args, message in [
         (intent, "--intent needs --test-producer"),
         ([*intent, "--test-producer", QE, "--output", "b.json"], "--output writes a bundle"),
-        ([], "pass --suite, or --intent"),
+        ([], "pass --suite for a Level 1 bundle, or --test-producer"),
     ]:
         with pytest.raises(SystemExit) as exit_info:
             ois([*base, *args])

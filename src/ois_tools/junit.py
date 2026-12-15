@@ -160,16 +160,8 @@ def record_run(
     other intents among `known` counts for none.
     derivedFrom is intent where R4 and R5 allow it."""
     known = known or []
-    given: dict[str, Record] = {}
-    for intent in intents:
-        if intent.get("status") != "approved":
-            raise RecordError("approve the intent first: evidence refers to an approved version")
-        name = _name(intent)
-        if name in given:
-            both = f"{records.reference(given[name])} and {records.reference(intent)}"
-            raise RecordError(f"{both} are both named {name} in a test: record a run for each")
-        given[name] = intent
-    others = {_name(r) for r in known if r["type"] == "intent"} - given.keys()
+    given = records.by_name(intents)
+    others = {records.intent_name(r) for r in known if r["type"] == "intent"} - given.keys()
     order = [
         f"{records.reference(intent)}#{c['key']}" for intent in intents for c in intent["criteria"]
     ]
@@ -199,11 +191,12 @@ def record_run(
             recorded.unmatched.append(f"{_statement(case)}: no test file found in Git")
             continue
         for key in keys:
-            found = _criterion(key, meant or intents)
-            if found in order:
-                tests.setdefault(path, []).append((case, found))
+            try:
+                criterion = records.criterion_of(key, meant or intents)
+            except RecordError as reason:
+                recorded.unmatched.append(f"{_statement(case)}: {reason}")
             else:
-                recorded.unmatched.append(f"{_statement(case)}: {found}")
+                tests.setdefault(path, []).append((case, criterion))
 
     for path, named in tests.items():
         source = records.file_source(repo / path, location)
@@ -240,24 +233,6 @@ def record_run(
             if made not in recorded.records:
                 recorded.records.append(made)
     return recorded
-
-
-def _name(intent: Record) -> str:
-    """How a test names an intent: the last part of its id."""
-    return str(intent["id"]).rstrip("/").rpartition("/")[2]
-
-
-def _criterion(key: str, intents: Sequence[Record]) -> str:
-    """The reference of the one criterion with this key, or why there is none."""
-    having = [i for i in intents if any(c["key"] == key for c in i["criteria"])]
-    if len(having) == 1:
-        return f"{records.reference(having[0])}#{key}"
-    if having:
-        names = " and ".join(_name(intent) for intent in having)
-        return f"{key} is a criterion of {names}; name one of them in the test"
-    if len(intents) == 1:
-        return f"{key} is not a criterion of {records.reference(intents[0])}"
-    return f"{key} is not a criterion of any of the {len(intents)} intents"
 
 
 def _dedupe(cases: list[TestCase]) -> list[TestCase]:

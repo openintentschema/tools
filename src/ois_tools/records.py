@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import subprocess
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,7 +17,7 @@ import rfc8785
 
 from ois_tools import digests, rules, schema
 from ois_tools.document import Document, Entry
-from ois_tools.passports import PassportError, collect
+from ois_tools.passports import PassportError, collect, latest_approved
 from ois_tools.profiles import AUTONOMY, AUTONOMY_EXTENSION
 from ois_tools.schema import OIS_VERSION
 from ois_tools.validator import validate
@@ -444,6 +444,52 @@ def bundle(
         details = "; ".join(f"[{r.rule}] {r.path}: {r.message}" for r in violations)
         raise RecordError(f"the bundle would not conform: {details}")
     return made
+
+
+def intents_among(found: list[Record], references: Iterable[str] = ()) -> list[Record]:
+    """The intents that `references` name among `found`; without a reference, each intent in
+    its latest approved version."""
+    wanted = list(dict.fromkeys(references)) or latest_approved(found)
+    if not wanted:
+        raise RecordError("no approved intent among the records (--records, --output-dir)")
+    intents = {reference(r): r for r in found if r["type"] == "intent"}
+    for name in wanted:
+        if name not in intents:
+            raise RecordError(f"{name} is not among the records (--records, --output-dir)")
+    return [intents[name] for name in wanted]
+
+
+def intent_name(intent: Record) -> str:
+    """How a test names an intent: the last part of its id."""
+    return str(intent["id"]).rstrip("/").rpartition("/")[2]
+
+
+def by_name(intents: Iterable[Record]) -> dict[str, Record]:
+    """Approved intents by the name tests give them; two of one name cannot share a run."""
+    named: dict[str, Record] = {}
+    for intent in intents:
+        if intent.get("status") != "approved":
+            raise RecordError("approve the intent first: evidence refers to an approved version")
+        name = intent_name(intent)
+        if name in named:
+            both = f"{reference(named[name])} and {reference(intent)}"
+            raise RecordError(f"{both} are both named {name} in a test: record a run for each")
+        named[name] = intent
+    return named
+
+
+def criterion_of(key: str, intents: Sequence[Record]) -> str:
+    """The reference of the one criterion with this key among the intents; RecordError says
+    why there is none."""
+    having = [i for i in intents if any(c["key"] == key for c in i["criteria"])]
+    if len(having) == 1:
+        return f"{reference(having[0])}#{key}"
+    if having:
+        names = " and ".join(intent_name(intent) for intent in having)
+        raise RecordError(f"{key} is a criterion of {names}; name one of them with the key")
+    if len(intents) == 1:
+        raise RecordError(f"{key} is not a criterion of {reference(intents[0])}")
+    raise RecordError(f"{key} is not a criterion of any of the {len(intents)} intents")
 
 
 def reference(record: Record) -> str:
