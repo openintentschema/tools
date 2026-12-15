@@ -247,25 +247,13 @@ def r15_passport_intents(document: Document) -> Iterator[Report]:
 
 
 def r16_release_decision(document: Document) -> Iterator[Report]:
-    """R16: a passport carries an approved or passed release decision for a build
-    whose digest matches a subject of the statement."""
-    if document.passport is None:
+    """R16: a passport carries an approved or passed release decision for a build that covers
+    every subject of the statement, by its own digest or that of one of its inputs."""
+    if document.passport is None or released_build(document, document.subjects) is not None:
         return
-    for entry in document.of_type("decision"):
-        decision = entry.record
-        if decision["gate"] != "release" or decision["outcome"] not in ("approved", "passed"):
-            continue
-        build = document.record(decision["subject"])
-        if (
-            build is not None
-            and build["type"] == "artifact"
-            and build["kind"] == "build"
-            and any(digests.equal(build["digest"], subject) for subject in document.subjects)
-        ):
-            return
     message = (
         "no release decision with outcome approved or passed for a build "
-        "whose digest matches a subject of the statement"
+        "that covers every subject of the statement"
     )
     yield Report(Level.VIOLATION, "R16", message, "$.predicate.records")
 
@@ -287,6 +275,87 @@ def r17_digests(document: Document) -> Iterator[Report]:
             yield Report(Level.VIOLATION, "R17", message, f"{entry.path}.digest")
 
 
+def r18_delegation(document: Document) -> Iterator[Report]:
+    """R18: a decision that names an authority rests on an approved delegation to its deciding
+    actor that grants its gate, subject and models and holds when it is decided. A delegation
+    rests on none, names another actor than its own, and SHOULD be made by a human (info)."""
+    for entry in document.of_type("decision"):
+        decision = entry.record
+        if "authority" in decision:
+            for message in _authority(document, decision):
+                yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.authority")
+        if decision["gate"] != "delegation":
+            continue
+        if "authority" in decision:
+            message = "a delegation rests on no delegation: a delegate cannot pass its authority on"
+            yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.authority")
+        subject = document.record(decision["subject"])
+        if subject is not None and subject["type"] != "actor":
+            message = f"a delegation names an actor, not {_kind(subject)}"
+            yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.subject")
+        elif _actor_id(decision["subject"]) == _actor_id(decision["decidedBy"]):
+            message = f"{decision['decidedBy']} delegates to itself"
+            yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.subject")
+        if _is_human(document, decision["decidedBy"]) is False:
+            message = f"a delegation SHOULD be made by a human, not {decision['decidedBy']}"
+            yield Report(Level.INFO, "R18", message, f"{entry.path}.decidedBy")
+
+
+def _authority(document: Document, decision: Record) -> Iterator[str]:
+    """Why the record a decision names as authority does not carry it (R18)."""
+    delegation = document.record(decision["authority"])
+    if delegation is None:
+        return
+    name = delegation["id"]
+    if delegation["type"] != "decision" or delegation["gate"] != "delegation":
+        gate = f" with gate {delegation['gate']}" if delegation["type"] == "decision" else ""
+        yield f"{name} is no delegation, but {_a(delegation['type'])}{gate}"
+        return
+    grants = delegation["grants"]
+    if delegation["outcome"] != "approved":
+        yield f"delegation {name} is {delegation['outcome']}, not approved"
+    if delegation["subject"] != decision["decidedBy"]:
+        yield f"delegation {name} is to {delegation['subject']}, not to {decision['decidedBy']}"
+    if decision["gate"] not in grants["gates"]:
+        yield f"delegation {name} does not grant the gate {decision['gate']}"
+    if "subjects" in grants and decision["subject"] not in grants["subjects"]:
+        yield f"delegation {name} does not cover the subject {decision['subject']}"
+    if "models" in grants:
+        for model in decision.get("models", []):
+            if model not in grants["models"]:
+                yield f"delegation {name} does not cover the model {model}"
+    decided = _time(decision["decidedAt"])
+    if _time(delegation["decidedAt"]) > decided:
+        yield f"delegation {name} was decided at {delegation['decidedAt']}, after this decision"
+    if "validUntil" in grants and _time(grants["validUntil"]) < decided:
+        yield f"delegation {name} ended at {grants['validUntil']}, before this decision"
+
+
+def r19_models(document: Document) -> Iterator[Report]:
+    """R19: `models` lists actors of kind model, and an artifact produced or a decision made by
+    an agent lists at least one."""
+    by = {"artifact": "producedBy", "decision": "decidedBy"}
+    for entry in document.entries:
+        record = entry.record
+        if record["type"] not in ("intent", "artifact", "decision"):
+            continue
+        for index, reference in enumerate(record.get("models", [])):
+            model = document.record(reference)
+            if model is not None and (model["type"] != "actor" or model["kind"] != "model"):
+                message = f"models lists actors of kind model, not {_a(_kind(model))}"
+                yield Report(Level.VIOLATION, "R19", message, f"{entry.path}.models[{index}]")
+        actor = document.record(record[by[record["type"]]]) if record["type"] in by else None
+        if (
+            "models" not in record
+            and actor is not None
+            and actor["type"] == "actor"
+            and actor["kind"] == "agent"
+        ):
+            name = by[record["type"]]
+            message = f"{name} is an agent, so the {record['type']} names the models it ran on"
+            yield Report(Level.VIOLATION, "R19", message, entry.path)
+
+
 RECORD_RULES: tuple[Rule, ...] = (r17_digests,)  # also for a single record
 CONTAINER_RULES: tuple[Rule, ...] = (
     r1_approval,
@@ -303,6 +372,8 @@ CONTAINER_RULES: tuple[Rule, ...] = (
     r14_finding_chain,
     r15_passport_intents,
     r16_release_decision,
+    r18_delegation,
+    r19_models,
 )  # bundles and passports only
 
 
@@ -312,6 +383,27 @@ def check(document: Document) -> Iterator[Report]:
     if document.container:
         for rule in CONTAINER_RULES:
             yield from rule(document)
+
+
+def released_build(document: Document, subjects: list[dict[str, str]]) -> Record | None:
+    """R16: the build of an approved or passed release decision that covers every subject digest,
+    by its own digest or that of an artifact its inputs list."""
+    for entry in document.of_type("decision"):
+        decision = entry.record
+        if decision["gate"] != "release" or decision["outcome"] not in ("approved", "passed"):
+            continue
+        build = document.record(decision["subject"])
+        if build is None or build["type"] != "artifact" or build["kind"] != "build":
+            continue
+        parts = [document.record(reference) for reference in build.get("inputs", [])]
+        released = [build["digest"]] + [
+            part["digest"] for part in parts if part is not None and part["type"] == "artifact"
+        ]
+        if subjects and all(
+            any(digests.equal(digest, subject) for digest in released) for subject in subjects
+        ):
+            return build
+    return None
 
 
 def self_declared(artifact: Record, document: Document) -> str | None:
@@ -422,6 +514,10 @@ def _approved_before(document: Document, intent: Record, moment: datetime) -> bo
 
 def _time(timestamp: str) -> datetime:
     return datetime.fromisoformat(timestamp)
+
+
+def _a(noun: str) -> str:
+    return f"an {noun}" if noun[0] in "aeiou" else f"a {noun}"
 
 
 def _kind(record: Record) -> str:

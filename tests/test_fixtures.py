@@ -15,8 +15,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 IMPLEMENTED = {
     "schema",
     "signature",
-    *(f"R{n}" for n in range(1, 18) if n not in (6, 7)),
+    *(f"R{n}" for n in range(1, 20) if n not in (6, 7)),
     *(f"regulated/P{n}" for n in range(1, 5)),
+    "autonomy/A1",
 }
 
 _MANIFEST: dict[str, Any] = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))

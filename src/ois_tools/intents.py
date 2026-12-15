@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ois_tools import digests
+from ois_tools.schema import OIS_VERSION
 from ois_tools.validator import validate
 
 Record = dict[str, Any]
@@ -51,7 +52,7 @@ def approve(
     approved = seal({**prepared, "status": "approved"})
     at = _timestamp(decided_at)
     decision: Record = {
-        "ois": "0.1",
+        "ois": OIS_VERSION,
         "type": "decision",
         "id": decision_id or _approval_id(approved),
         "createdAt": at,
@@ -113,7 +114,7 @@ def _prepare(intent: object) -> Record:
         if name not in intent:
             raise IntentError(f"the intent has no {name!r}")
     rest = {k: v for k, v in copy.deepcopy(intent).items() if k not in ("ois", "type")}
-    return {"ois": "0.1", "type": "intent", **rest}
+    return {"ois": OIS_VERSION, "type": "intent", **rest}
 
 
 def _check(record: Record) -> None:

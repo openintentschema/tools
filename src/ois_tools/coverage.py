@@ -2,6 +2,7 @@
 are counted together (section 8.2)."""
 
 import operator
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,13 +12,13 @@ from ois_tools import digests
 from ois_tools.document import NOBODY, Document, Entry, Signers
 from ois_tools.keyless import is_sigstore_bundle, open_sigstore_bundle
 from ois_tools.rules import criterion as criterion_of
-from ois_tools.rules import self_declared
+from ois_tools.rules import released_build, self_declared
 from ois_tools.schema import STATEMENT_TYPE
 from ois_tools.signing import TrustedKey, is_envelope, open_envelope
 
 Record = dict[str, Any]
 
-METHOD = "https://openintentschema.io/methods/basic-intent-coverage/v0.1"
+METHOD = "https://openintentschema.io/methods/basic-intent-coverage/v0.2"
 NAMES = (
     "intentCoverage",
     "intentCoverageAttested",
@@ -101,33 +102,15 @@ def passport_coverage(
         raise CoverageError("not a passport: expected an in-toto Statement")
     predicate = statement["predicate"]
     document = _document(predicate["records"])
-    subjects = [s["digest"] for s in statement.get("subject", []) if isinstance(s, dict)]
-    build = release_subject(document, subjects)
+    build = released_build(document, Document.of(statement).subjects)
     if build is None:
         raise CoverageError(
-            "no release decision approves a build whose digest matches the statement subject (R16)"
+            "no release decision approves a build that covers every subject of the statement (R16)"
         )
     return coverage(
         predicate["records"], subject=build["id"], intents=predicate["intents"],
         scope=predicate.get("scope"), signers=signers,
     )  # fmt: skip
-
-
-def release_subject(document: Document, subjects: list[dict[str, str]]) -> Record | None:
-    """The build artifact of an approved or passed release decision that matches a subject."""
-    for entry in document.of_type("decision"):
-        decision = entry.record
-        if decision["gate"] != "release" or decision["outcome"] not in ("approved", "passed"):
-            continue
-        build = document.record(decision["subject"])
-        if (
-            build is not None
-            and build["type"] == "artifact"
-            and build["kind"] == "build"
-            and any(digests.equal(build["digest"], subject) for subject in subjects)
-        ):
-            return build
-    return None
 
 
 def coverage(
@@ -232,43 +215,79 @@ def _reason(document: Document, evidence: Record, required: Record, release: Rec
             f"{produced['createdAt']}"
         )
     target = required.get("target")
-    if target is not None and not _meets(evidence.get("measures", []), target):
-        return f"no measure {target['metric']} {target['operator']} {target['value']}"
+    if target is not None and not _meets(evidence, target):
+        return f"no measure {_wanted(target)}"
     return None
 
 
-def _meets(measures: list[Record], target: Record) -> bool:
+def _wanted(target: Record) -> str:
+    """A target with its conditions, as a reason names it."""
+    parts = [target["metric"], target.get("statistic"), target["operator"], str(target["value"])]
+    if "window" in target:
+        parts.append(f"over {target['window']} or longer")
+    if "environment" in target:
+        parts.append(f"in {target['environment']}")
+    return " ".join(part for part in parts if part)
+
+
+def _meets(evidence: Record, target: Record) -> bool:
+    """A measure of the target's metric satisfies its value and states the statistic, a window at
+    least as long and, on the evidence, the environment the target states."""
+    if "environment" in target and evidence.get("environment") != target["environment"]:
+        return False
     compare = OPERATORS[target["operator"]]
     return any(
         m["name"] == target["metric"]
         and isinstance(m["value"], int | float)
         and not isinstance(m["value"], bool)
         and compare(m["value"], target["value"])
-        for m in measures
+        and ("statistic" not in target or m.get("statistic") == target["statistic"])
+        and (
+            "window" not in target
+            or ("window" in m and window_seconds(m["window"]) >= window_seconds(target["window"]))
+        )
+        for m in evidence.get("measures", [])
     )
+
+
+_WINDOW = re.compile(r"P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
+
+
+def window_seconds(window: str) -> int:
+    """The length of a window (section 4.2): a week is 7 days, a day 24 hours."""
+    match = _WINDOW.fullmatch(window)
+    if match is None:
+        raise CoverageError(
+            f"not a window: {window}; expected weeks, or days and time, such as P2W or PT10M"
+        )
+    weeks, days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return (((weeks * 7 + days) * 24 + hours) * 60 + minutes) * 60 + seconds
 
 
 def _diverse(document: Document, test: Record, subject: Record) -> bool:
-    """At least one producer is human, or both are agents whose models share no provider and
-    name."""
-    producers = [document.record(r.get("producedBy", "")) for r in (test, subject)]
-    if any(p is None or p["type"] != "actor" for p in producers):
-        return False
-    first, second = producers[0] or {}, producers[1] or {}
-    if "human" in (first["kind"], second["kind"]):
-        return True
-    if first["kind"] != "agent" or second["kind"] != "agent":
-        return False
-    return not any(
-        (a["provider"], a["name"]) == (b["provider"], b["name"])
-        for a in _models(first)
-        for b in _models(second)
+    """Both artifacts list models and share none by operator and name, or one lists none and was
+    produced by a human."""
+    first, second = (_models(document, artifact) for artifact in (test, subject))
+    if first and second:
+        return not any(
+            (a.get("operator"), a.get("name")) == (b.get("operator"), b.get("name"))
+            for a in first
+            for b in second
+        )
+    return any(
+        not models and _by_human(document, artifact)
+        for artifact, models in ((test, first), (subject, second))
     )
 
 
-def _models(agent: Record) -> list[Record]:
-    model = agent["model"]
-    return model if isinstance(model, list) else [model]
+def _models(document: Document, artifact: Record) -> list[Record]:
+    """The model actors an artifact lists; an entry that does not resolve stands for itself."""
+    return [document.record(r) or {"name": r} for r in artifact.get("models", [])]
+
+
+def _by_human(document: Document, artifact: Record) -> bool:
+    producer = document.record(artifact.get("producedBy", ""))
+    return producer is not None and producer["type"] == "actor" and producer["kind"] == "human"
 
 
 def _share(criteria: tuple[Criterion, ...], covered: Callable[[Criterion], bool]) -> float:

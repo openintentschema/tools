@@ -3,11 +3,13 @@ verifier asks for it; its rules are reported as violations under the profile's r
 
 from collections.abc import Iterable, Iterator
 
-from ois_tools.document import Document
+from ois_tools.document import Document, Record
 from ois_tools.report import Level, Report
 
-REGULATED = "https://openintentschema.io/profiles/regulated/v0.1"
-NAMES = {"regulated/v0.1": REGULATED}
+REGULATED = "https://openintentschema.io/profiles/regulated/v0.2"
+AUTONOMY = "https://openintentschema.io/profiles/autonomy/v0.1"
+AUTONOMY_EXTENSION = "io.openintentschema.autonomy"
+NAMES = {"regulated/v0.2": REGULATED, "autonomy/v0.1": AUTONOMY}
 BEFORE_SIGNING = frozenset({"regulated/P3"})  # rules a document can meet only once it is signed
 
 
@@ -16,7 +18,7 @@ class ProfileError(ValueError):
 
 
 def resolve(name: str) -> str:
-    """The URI of a profile given by URI or short name, such as `regulated/v0.1`."""
+    """The URI of a profile given by URI or short name, such as `regulated/v0.2`."""
     uri = NAMES.get(name, name)
     if uri not in NAMES.values():
         known = ", ".join(NAMES)
@@ -25,9 +27,31 @@ def resolve(name: str) -> str:
 
 
 def check(document: Document, profiles: Iterable[str] = ()) -> Iterator[Report]:
+    asked = set(profiles)
     listed = {uri for entry in document.entries for uri in entry.record.get("profiles", [])}
-    if REGULATED in {*profiles, *listed}:
+    if REGULATED in asked | listed:
         yield from _regulated(document)
+    yield from _autonomy(document, every_agent=AUTONOMY in asked)
+
+
+def autonomy_level(actor: Record) -> int | None:
+    """The autonomy level an actor carries in the profile's extension, if it is one of 0 to 3."""
+    extensions = actor.get("extensions")
+    extension = extensions.get(AUTONOMY_EXTENSION) if isinstance(extensions, dict) else None
+    level = extension.get("level") if isinstance(extension, dict) else None
+    return level if type(level) is int and 0 <= level <= 3 else None
+
+
+def _autonomy(document: Document, every_agent: bool) -> Iterator[Report]:
+    """A1 applies to the agents that list the profile, or to every agent when the verifier asks."""
+    for entry in document.of_type("actor"):
+        actor = entry.record
+        applies = every_agent or AUTONOMY in actor.get("profiles", [])
+        if actor["kind"] == "agent" and applies and autonomy_level(actor) is None:
+            message = (
+                f"an agent carries its autonomy level, 0 to 3, in extensions.{AUTONOMY_EXTENSION}"
+            )
+            yield Report(Level.VIOLATION, "autonomy/A1", message, entry.path)
 
 
 def _regulated(document: Document) -> Iterator[Report]:

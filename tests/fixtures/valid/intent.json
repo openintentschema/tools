@@ -1,5 +1,5 @@
 {
-  "ois": "0.1",
+  "ois": "0.2",
   "type": "intent",
   "id": "https://ois.acme.example/intents/INT-142",
   "createdAt": "2026-10-14T09:12:00Z",
@@ -8,6 +8,9 @@
   "status": "approved",
   "language": "en",
   "producedBy": "https://ois.acme.example/actors/requirement-agent@1.4",
+  "models": [
+    "https://ois.acme.example/actors/model-a@2026-09"
+  ],
   "source": "https://jira.acme.example/browse/PORTAL-1187",
   "risk": "high",
   "criteria": [
@@ -49,6 +52,6 @@
     }
   ],
   "digest": {
-    "sha256": "1358302ab5174e32bff0df5c244bac5eca011e9d0b6c2cd3d4166db2f0223552"
+    "sha256": "561c479a5188ef4b440a3ef33d4be26736df2222edbf8463c08888a0fe54554b"
   }
 }

@@ -66,7 +66,24 @@ def test_a_payload_report_points_at_the_payload() -> None:
         text, "$.payload"
     )
     rules = log["runs"][0]["tool"]["driver"]["rules"]
-    assert rules[result["ruleIndex"]]["helpUri"].endswith("/profiles/regulated/v0.1/")
+    assert rules[result["ruleIndex"]]["helpUri"].endswith("/profiles/regulated/v0.2/")
+
+
+def test_rules_of_draft_6_and_of_the_autonomy_profile_are_described() -> None:
+    [a1] = sarif_for("invalid/autonomy/A1/agent-without-level.json")["runs"][0]["tool"]["driver"][
+        "rules"
+    ]
+    assert a1["helpUri"] == "https://openintentschema.io/profiles/autonomy/v0.1/"
+    assert a1["shortDescription"]["text"] == "Autonomy profile: agents carry their level"
+    described = {
+        rule["id"]: rule["shortDescription"]["text"]
+        for path in (
+            "invalid/R18/gate-not-granted.json",
+            "invalid/R19/agent-artifact-without-models.json",
+        )
+        for rule in sarif_for(path)["runs"][0]["tool"]["driver"]["rules"]
+    }
+    assert (described["R18"], described["R19"]) == ("Delegation", "Models")
 
 
 def test_cli_writes_sarif(capsys: pytest.CaptureFixture[str]) -> None:

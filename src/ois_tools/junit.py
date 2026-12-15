@@ -4,6 +4,7 @@ approved intent that tests name by key. formats.py reads the reports."""
 import hashlib
 import re
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -14,6 +15,7 @@ from typing import Any
 from ois_tools import records
 from ois_tools.formats import JUnitReport, TestCase, cases
 from ois_tools.records import KEY_PATTERN, Recorded, RecordError, location_of
+from ois_tools.schema import OIS_VERSION
 
 Record = dict[str, Any]
 
@@ -125,6 +127,7 @@ def record_run(
     namespace: str,
     repo: Path,
     created_at: datetime,
+    test_models: Iterable[str] = (),
     known: list[Record] | None = None,
     subject: str | None = None,
     run: str | None = None,
@@ -134,7 +137,8 @@ def record_run(
 ) -> Recorded:
     """Evidence for each criterion of the approved `intent` that a test names by key, and a test
     artifact per file: reused from `known` records if recorded there, otherwise produced by
-    `test_producer`, with the named criteria as self-declared context if `written_from_intent`.
+    `test_producer` on `test_models`, with the named criteria as self-declared context if
+    `written_from_intent`.
     derivedFrom is intent where R4 and R5 allow it."""
     if intent.get("status") != "approved":
         raise RecordError("approve the intent first: evidence refers to an approved version")
@@ -179,6 +183,9 @@ def record_run(
             created_at=created_at,
             namespace=namespace,
             context=context if written_from_intent else (),
+            models=test_models,
+            known=known,
+            models_option="--test-model",
         )
         recorded.records.append(test)
         for case, key in named:
@@ -341,7 +348,7 @@ def _slug(text: str) -> str:
 
 
 def _record(type_: str, id_: str, now: datetime, **fields: Any) -> Record:
-    return {"ois": "0.1", "type": type_, "id": id_, "createdAt": _timestamp(now), **fields}
+    return {"ois": OIS_VERSION, "type": type_, "id": id_, "createdAt": _timestamp(now), **fields}
 
 
 def _timestamp(moment: datetime) -> str:

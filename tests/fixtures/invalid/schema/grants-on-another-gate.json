@@ -1,0 +1,20 @@
+{
+  "ois": "0.2",
+  "type": "decision",
+  "id": "https://ois.acme.example/decisions/DEC-881",
+  "createdAt": "2026-10-19T09:42:00Z",
+  "gate": "merge",
+  "subject": "https://ois.acme.example/artifacts/ART-302",
+  "outcome": "passed",
+  "decidedBy": "https://ois.acme.example/actors/merge-agent@4",
+  "decidedAt": "2026-10-19T09:42:00Z",
+  "models": [
+    "https://ois.acme.example/actors/model-a@2026-09"
+  ],
+  "authority": "https://ois.acme.example/decisions/DEC-880",
+  "grants": {
+    "gates": [
+      "merge"
+    ]
+  }
+}

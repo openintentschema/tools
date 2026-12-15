@@ -82,6 +82,8 @@ def _artifact(args: argparse.Namespace, at: datetime) -> dict[str, Any]:
         context_recorded_by=args.context_recorded_by,
         classification=args.classification,
         media_type=args.media_type,
+        models=args.model,
+        known=_known(args),
     )
 
 
@@ -100,7 +102,6 @@ def _actor(args: argparse.Namespace, at: datetime) -> dict[str, Any]:
         id=args.id,
         namespace=args.namespace,
         version=args.version,
-        models=[records.model(text) for text in args.model],
         identity={k: v for k, v in identity.items() if v} or None,
         operator=args.operator,
         autonomy_level=args.autonomy_level,
@@ -122,10 +123,19 @@ def _evidence(args: argparse.Namespace, at: datetime) -> dict[str, Any]:
         inputs=args.input,
         measures=[records.measurement(text) for text in args.measure],
         run=args.run,
+        environment=args.environment,
     )
 
 
 def _decision(args: argparse.Namespace, at: datetime) -> dict[str, Any]:
+    granted = None
+    if args.grant_gate or args.grant_subject or args.grant_model or args.valid_until:
+        granted = records.grants(
+            gates=args.grant_gate,
+            subjects=args.grant_subject,
+            models=args.grant_model,
+            valid_until=_moment(args.valid_until) if args.valid_until else None,
+        )
     return records.decision(
         gate=args.gate,
         subject=args.subject,
@@ -141,6 +151,9 @@ def _decision(args: argparse.Namespace, at: datetime) -> dict[str, Any]:
         rationale=args.rationale,
         policy=args.policy,
         policy_version=args.policy_version,
+        models=args.model,
+        authority=args.authority,
+        grants=granted,
     )
 
 
@@ -209,13 +222,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    art = _command(commands, "artifact", "an artifact with the digest of a file, commit or image")
+    art = _command(
+        commands, "artifact", "an artifact with the digest of a file, commit or image", known=True
+    )
     source = art.add_mutually_exclusive_group(required=True)
     source.add_argument("file", nargs="?", type=Path, help="file; located in Git if committed")
     source.add_argument("--commit", type=Path, metavar="REPO", help="the repository at HEAD")
     source.add_argument("--digest", metavar="ALG:HEX", help="a known digest, with --location")
     art.add_argument("--kind", required=True, choices=ARTIFACT_KINDS)
     art.add_argument("--produced-by", required=True, metavar="ACTOR")
+    art.add_argument(
+        "--model", action="append", default=[], metavar="REF",
+        help="a model the producer ran on, <model>@<version>; needed when an agent produced it",
+    )  # fmt: skip
     art.add_argument("--location", help="URI of the artifact, e.g. a purl (default: Git)")
     art.add_argument("--name", help="readable part of the derived id (default: file name)")
     art.add_argument("--input", action="append", default=[], metavar="REF")
@@ -224,22 +243,23 @@ def _parser() -> argparse.ArgumentParser:
     art.add_argument("--classification", choices=("synthetic", "anonymized", "production"))
     art.add_argument("--media-type")
 
-    act = _command(commands, "actor", "a human, agent or tool")
-    act.add_argument("--kind", required=True, choices=("human", "agent", "tool"))
+    act = _command(commands, "actor", "a human, agent, tool or model")
+    act.add_argument("--kind", required=True, choices=("human", "agent", "tool", "model"))
     act.add_argument("--name", required=True, help="display name; a pseudonym for humans")
-    act.add_argument("--version", help="required for agents and tools")
-    act.add_argument(
-        "--model", action="append", default=[], metavar="PROVIDER:NAME:VERSION",
-        help="model of an agent; repeat for agents that route between models",
-    )  # fmt: skip
+    act.add_argument("--version", help="required for agents, tools and models")
     act.add_argument("--identity-issuer", metavar="URI")
     act.add_argument("--identity-subject", help="pseudonymous for humans, never an e-mail")
     act.add_argument("--key-id")
     act.add_argument(
         "--public-key", type=Path, metavar="FILE", help="PEM public key; sets the key id from it"
     )
-    act.add_argument("--operator", help="team or organization responsible")
-    act.add_argument("--autonomy-level", type=int, choices=range(4))
+    act.add_argument(
+        "--operator", help="team or organization responsible; for a model, its provider"
+    )
+    act.add_argument(
+        "--autonomy-level", type=int, choices=range(4),
+        help="of an agent; written as the extension of the profile autonomy/v0.1",
+    )  # fmt: skip
 
     evi = _command(commands, "evidence", "one result of one test for one criterion")
     evi.add_argument("--criterion", required=True, metavar="REF", help="<intent>@<version>#<key>")
@@ -252,14 +272,38 @@ def _parser() -> argparse.ArgumentParser:
     evi.add_argument("--recorded-by", required=True, metavar="ACTOR")
     evi.add_argument("--observed-at", help="RFC 3339 (default --at)")
     evi.add_argument("--input", action="append", default=[], metavar="REF")
-    evi.add_argument("--measure", action="append", default=[], metavar="NAME=VALUE")
+    evi.add_argument(
+        "--measure", action="append", default=[], metavar="NAME=VALUE",
+        help="e.g. coverage=87.5%%, or with statistic and window: responseTime:p95:PT15M=420ms",
+    )  # fmt: skip
+    evi.add_argument("--environment", help="where the test ran, e.g. production")
     evi.add_argument("--run", metavar="URI", help="link to the pipeline or test run")
 
     dec = _command(commands, "decision", "a gate outcome bound to its subject's digest", known=True)
-    dec.add_argument("--gate", required=True, help="e.g. merge, release, evidence-revocation")
+    dec.add_argument(
+        "--gate", required=True, help="e.g. merge, release, evidence-revocation, delegation"
+    )
     dec.add_argument("--subject", required=True, metavar="REF")
     dec.add_argument("--outcome", choices=("approved", "rejected", "passed", "blocked", "waived"))
     dec.add_argument("--by", required=True, metavar="ACTOR", help="the deciding actor")
+    dec.add_argument(
+        "--model", action="append", default=[], metavar="REF",
+        help="a model the deciding actor ran on; needed when an agent decided",
+    )  # fmt: skip
+    dec.add_argument("--authority", metavar="REF", help="the delegation this decision rests on")
+    dec.add_argument(
+        "--grant-gate", action="append", default=[], metavar="GATE",
+        help="a gate a delegation grants; repeatable",
+    )  # fmt: skip
+    dec.add_argument(
+        "--grant-subject", action="append", default=[], metavar="REF",
+        help="limit a delegation to decisions on this subject; repeatable",
+    )  # fmt: skip
+    dec.add_argument(
+        "--grant-model", action="append", default=[], metavar="REF",
+        help="limit a delegation to decisions made on this model; repeatable",
+    )  # fmt: skip
+    dec.add_argument("--valid-until", metavar="TIME", help="when a delegation ends, RFC 3339")
     dec.add_argument("--subject-digest", metavar="ALG:HEX", help="default: from the subject")
     dec.add_argument("--evidence", action="append", default=[], metavar="REF")
     dec.add_argument("--assessment", action="append", default=[], metavar="NAME=VALUE")

@@ -1,5 +1,5 @@
 {
-  "ois": "0.1",
+  "ois": "0.2",
   "trustedKeys": [
     "keys/agent-runtime.pub",
     "keys/ci-recorder.pub",
@@ -115,6 +115,61 @@
       ]
     },
     {
+      "path": "valid/carry-over-reformatted-criterion.json",
+      "description": "Version 2 writes AC-1 of version 1 with CRLF line endings, white space at the end of a line, a trailing line break and a decomposed character. The criterion digest covers the normal form of the statement (section 6.4), so it is the same, and evidence for version 2 that rests on a context naming version 1 counts (R4).",
+      "expect": [
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "valid/passport-several-builds.json",
+      "description": "A release of two images. The release decision approves one build artifact whose inputs list the two part builds, and the statement lists the parts: each subject matches an input of the decided build (R16). The passport declares no coverage.",
+      "expect": [
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "valid/delegated-merge.json",
+      "description": "A person delegates the merge gate to an agent, for one artifact, one model and one day; the agent's merge decision names that delegation as its authority (R18).",
+      "expect": [
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "valid/human-with-model.json",
+      "description": "The test was written by a person who used a model and lists it. A human or a tool MAY list models; only an agent must (R19).",
+      "expect": [
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "valid/target-with-conditions.json",
+      "description": "A target that states a statistic, a window and an environment, and evidence whose measure states the same statistic over a longer window, observed in that environment (section 4.2).",
+      "expect": [
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "valid/autonomy-actor.json",
+      "description": "An agent that lists the autonomy profile and carries its level in the profile's extension (rule A1).",
+      "expect": []
+    },
+    {
       "path": "invalid/schema/unknown-top-level-field.json",
       "description": "A top-level field that the record type does not define (section 4).",
       "expect": [
@@ -126,7 +181,7 @@
     },
     {
       "path": "invalid/schema/wrong-ois-version.json",
-      "description": "ois is not \"0.1\".",
+      "description": "ois is \"0.1\", an earlier version (section 7).",
       "expect": [
         {
           "rule": "schema",
@@ -155,8 +210,28 @@
       ]
     },
     {
-      "path": "invalid/schema/agent-without-model.json",
-      "description": "An agent without model (section 4.4).",
+      "path": "invalid/schema/agent-with-model.json",
+      "description": "An agent that carries its model as a member. A model is an actor of its own, named on the artifacts and decisions it took part in (section 4.4).",
+      "expect": [
+        {
+          "rule": "schema",
+          "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/schema/actor-with-autonomy-level.json",
+      "description": "An agent with autonomyLevel, which the core no longer defines: the level is an extension of the profile autonomy/v0.1.",
+      "expect": [
+        {
+          "rule": "schema",
+          "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/schema/model-without-operator.json",
+      "description": "A model without operator, its provider (section 4.4).",
       "expect": [
         {
           "rule": "schema",
@@ -257,6 +332,46 @@
     {
       "path": "invalid/schema/revocation-without-rationale.json",
       "description": "An evidence revocation without rationale. This is the rationale MUST of R11, enforced by the schema.",
+      "expect": [
+        {
+          "rule": "schema",
+          "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/schema/delegation-without-grants.json",
+      "description": "A decision with gate delegation that does not say what it delegates (section 4.6).",
+      "expect": [
+        {
+          "rule": "schema",
+          "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/schema/grants-on-another-gate.json",
+      "description": "A merge decision with grants, which only a delegation carries (section 4.6).",
+      "expect": [
+        {
+          "rule": "schema",
+          "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/schema/target-with-unknown-statistic.json",
+      "description": "A target whose statistic is none of mean, min, max, sum, count, rate or a percentile (section 4.2).",
+      "expect": [
+        {
+          "rule": "schema",
+          "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/schema/target-with-malformed-window.json",
+      "description": "A target whose window is given in months, whose length varies (section 4.2).",
       "expect": [
         {
           "rule": "schema",
@@ -771,6 +886,20 @@
       ]
     },
     {
+      "path": "invalid/R16/subject-not-covered.json",
+      "description": "The statement lists two subjects. The release decision approves a build that matches the first; the second matches a build that is not among its inputs, so nothing in the passport approved it.",
+      "expect": [
+        {
+          "rule": "R16",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
       "path": "invalid/R17/intent-digest-mismatch.json",
       "description": "The intent digest does not match its canonical form. The approval binds the same wrong value, so R1 holds.",
       "expect": [
@@ -805,6 +934,226 @@
         {
           "rule": "R17",
           "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R17/criterion-digest-of-written-statement.json",
+      "description": "A statement that ends with a line break, with a criterion digest computed over the statement as written and not over its normal form (section 6.4).",
+      "expect": [
+        {
+          "rule": "R17",
+          "level": "violation"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/authority-is-not-a-delegation.json",
+      "description": "The merge decision names the intent approval as its authority.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/delegation-to-another-actor.json",
+      "description": "The delegation names the QE agent, but the merge agent decided.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/gate-not-granted.json",
+      "description": "The delegation grants the release gate, not the merge gate.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/subject-not-granted.json",
+      "description": "The delegation holds for the contract only; the merge decision is on the code.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/model-not-granted.json",
+      "description": "The delegation holds for model-a; the agent decided on model-b.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/delegation-after-the-decision.json",
+      "description": "The delegation was decided after the merge it is meant to cover.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/delegation-expired.json",
+      "description": "The delegation was valid until 09:30; the merge was decided at 09:42.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/delegation-rejected.json",
+      "description": "The delegation the merge decision names has outcome rejected.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/delegation-with-authority.json",
+      "description": "The delegation itself rests on a delegation. A delegate cannot pass its authority on.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/self-delegation.json",
+      "description": "The product owner delegates the merge gate to themselves.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/delegation-to-an-artifact.json",
+      "description": "The delegation names the code as its subject. A delegation gives authority to an actor; the merge decision that rests on it was not made by that subject either.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R18/delegation-by-agent.json",
+      "description": "An agent delegates the merge gate; R18 says the delegating actor SHOULD be human.",
+      "expect": [
+        {
+          "rule": "R18",
+          "level": "info"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R19/agent-artifact-without-models.json",
+      "description": "The developer agent produced the code, but the artifact names no model.",
+      "expect": [
+        {
+          "rule": "R19",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R19/models-entry-is-not-a-model.json",
+      "description": "The code artifact lists the developer agent among its models.",
+      "expect": [
+        {
+          "rule": "R19",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
+        }
+      ]
+    },
+    {
+      "path": "invalid/R19/agent-decision-without-models.json",
+      "description": "An agent decided a merge, but the decision names no model.",
+      "expect": [
+        {
+          "rule": "R19",
+          "level": "violation"
+        },
+        {
+          "rule": "R12",
+          "level": "warning"
         }
       ]
     },
@@ -946,21 +1295,12 @@
       ]
     },
     {
-      "path": "valid/keyless-passport.json",
-      "description": "The passport, signed keylessly by a GitHub Actions workflow through the public-good Sigstore instance (a recorded Sigstore bundle). The workflow is the agent runtime's certificate identity, so every recorded context is attested.",
-      "expect": []
-    },
-    {
-      "path": "invalid/signature/keyless-tampered.json",
-      "description": "The recorded keyless passport with its payload changed after signing.",
+      "path": "invalid/autonomy/A1/agent-without-level.json",
+      "description": "An agent that lists the autonomy profile but carries no level.",
       "expect": [
         {
-          "rule": "signature",
+          "rule": "autonomy/A1",
           "level": "violation"
-        },
-        {
-          "rule": "R12",
-          "level": "warning"
         }
       ]
     }

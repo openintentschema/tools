@@ -1,5 +1,5 @@
 {
-  "ois": "0.1",
+  "ois": "0.2",
   "type": "artifact",
   "id": "https://ois.acme.example/artifacts/ART-304@1",
   "createdAt": "2026-10-18T17:05:00Z",
@@ -15,5 +15,8 @@
   "digest": {
     "sha256": "6dc79ee9b63855b8a2790744cd53aac4aaa2a963dcc9aa7913080e8971304711"
   },
-  "producedBy": "https://ois.acme.example/actors/qe-agent@2.1"
+  "producedBy": "https://ois.acme.example/actors/qe-agent@2.1",
+  "models": [
+    "https://ois.acme.example/actors/model-b@2026-08"
+  ]
 }

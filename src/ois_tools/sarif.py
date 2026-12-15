@@ -5,6 +5,7 @@ import re
 from importlib.metadata import version
 from typing import Any
 
+from ois_tools.profiles import NAMES
 from ois_tools.report import Level, Result
 
 SPEC = "https://openintentschema.io/specification/"
@@ -30,10 +31,13 @@ RULES = {
     "R15": ("Passport intents", None),
     "R16": ("Release decision", None),
     "R17": ("Digests", None),
+    "R18": ("Delegation", None),
+    "R19": ("Models", None),
     "regulated/P1": ("Regulated profile: intents carry risk", None),
     "regulated/P2": ("Regulated profile: people approve intents and releases", None),
     "regulated/P3": ("Regulated profile: passports are signed", None),
     "regulated/P4": ("Regulated profile: no production data in tests", None),
+    "autonomy/A1": ("Autonomy profile: agents carry their level", None),
 }
 LEVELS = {Level.VIOLATION: "error", Level.WARNING: "warning", Level.INFO: "note"}
 
@@ -87,12 +91,9 @@ def line_of(text: str, path: str) -> int:
 def _rule(rule: str) -> dict[str, Any]:
     name, uri = RULES.get(rule, (rule, None))
     if uri is None:
-        profile = rule.startswith("regulated/")
-        uri = (
-            "https://openintentschema.io/profiles/regulated/v0.1/"
-            if profile
-            else f"{SPEC}relationships-and-integrity-rules/"
-        )
+        of = rule.partition("/")[0]  # regulated/P1 belongs to the profile regulated/v0.2
+        profile = next((uri for name, uri in NAMES.items() if name.partition("/")[0] == of), None)
+        uri = f"{profile}/" if profile else f"{SPEC}relationships-and-integrity-rules/"
     return {"id": rule, "shortDescription": {"text": name}, "helpUri": uri}
 
 

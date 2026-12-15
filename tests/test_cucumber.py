@@ -209,15 +209,18 @@ def test_cli_from_gherkin_then_cucumber_then_a_passport(
     for actor in (
         ["--kind", "human", "--name", "po-7f3a"],
         ["--kind", "human", "--name", "qe-lead"],
-        ["--kind", "agent", "--name", "QE agent", "--version", "2.1", "--model", "other-ai:qe:1"],
-        ["--kind", "agent", "--name", "Dev agent", "--version", "3.0", "--model", "acme-ai:dev:1"],
+        ["--kind", "agent", "--name", "QE agent", "--version", "2.1"],
+        ["--kind", "agent", "--name", "Dev agent", "--version", "3.0"],
+        ["--kind", "model", "--name", "qe", "--version", "1", "--operator", "other-ai"],
+        ["--kind", "model", "--name", "dev", "--version", "1", "--operator", "acme-ai"],
         ["--kind", "tool", "--name", "CI", "--version", "7"],
         ["--kind", "tool", "--name", "Issuer", "--version", "1"],
     ):
         assert ois(["record", "actor", *actor, *at]) == 0
     capsys.readouterr()
     assert ois(["record", "artifact", "--commit", str(repo), "--kind", "code",
-                "--produced-by", f"{NS}/actors/dev-agent@3.0", *at]) == 0  # fmt: skip
+                "--produced-by", f"{NS}/actors/dev-agent@3.0",
+                "--model", f"{NS}/actors/dev@1", *at]) == 0  # fmt: skip
     code = capsys.readouterr().out.strip()
     wheel = tmp_path / "billing.whl"
     wheel.write_bytes(b"wheel")
@@ -230,7 +233,9 @@ def test_cli_from_gherkin_then_cucumber_then_a_passport(
 
     args = ["cucumber", str(HERE / "rounding.ndjson"), "--intent", f"{INTENT}@1"]
     args += ["--test-producer", QE, "--subject", code, "--repo", str(repo), "--namespace", NS]
-    assert ois([*args, *common]) == 0
+    assert ois([*args, *common]) == 1
+    assert "--test-model" in capsys.readouterr().err
+    assert ois([*args, "--test-model", f"{NS}/actors/qe@1", *common]) == 0
     err = capsys.readouterr().err
     assert "5 results: 5 derived from the intent" in err
 
@@ -266,7 +271,7 @@ def test_a_context_recorder_that_signs_makes_the_context_attested(repo: Path) ->
     [test] = by_type(recorded.records, "artifact")
     assert test["contextRecordedBy"] == recorder
     assert {e["recordedBy"] for e in by_type(recorded.records, "evidence")} == {recorded.adapter}
-    bundle = {"ois": "0.1", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
+    bundle = {"ois": "0.2", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
               "records": [approved(), pipeline, *recorded.records]}  # fmt: skip
     unsigned = validate(bundle)
     assert any(r.rule == "R12" for r in unsigned.reports)

@@ -48,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:
     building.add_argument("--scope", action="append", help="criterion reference in scope")
     building.add_argument("--subject-name", help="name of the statement subject (default: release)")
     building.add_argument(
+        "--subject", action="append", metavar="[NAME=]REF",
+        help="a released artifact to list as statement subject: the build or one of its inputs "
+        "(default: the build); repeatable, named by its location unless NAME is given",
+    )  # fmt: skip
+    building.add_argument(
         "--approve-release-by",
         help="add a release decision for the build by this actor; refused when the records "
         "already carry an approved or passed one",
@@ -100,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
             intents=args.intents,
             scope=args.scope,
             subject_name=args.subject_name,
+            subjects=args.subject,
             approve_release_by=args.approve_release_by,
             release_outcome=args.release_outcome,
             release_decision_id=args.release_decision_id,

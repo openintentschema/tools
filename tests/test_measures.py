@@ -44,7 +44,7 @@ def repo(tmp_path: Path) -> Path:
 def approved(target: dict[str, Any] | None = None, with_decision: bool = False) -> Any:
     target = target or {"metric": "responseTimeP95", "operator": "lte", "value": 500, "unit": "ms"}
     draft = {
-        "ois": "0.1",
+        "ois": "0.2",
         "type": "intent",
         "id": INTENT,
         "createdAt": "2026-10-29T08:00:00Z",
@@ -98,9 +98,9 @@ def evidence(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def test_k6_summary_export() -> None:
     p95 = metric("k6-summary-export.json", "http_req_duration:p(95)")
-    assert p95 == Metric(5.975712799999998, "ms")
+    assert p95 == Metric(5.975712799999998, "ms", "p95")
     assert metric("k6-summary-export.json", "http_req_failed:rate").value == 0.15
-    assert metric("k6-summary-export.json", "http_reqs:count") == Metric(40, None)
+    assert metric("k6-summary-export.json", "http_reqs:count") == Metric(40, None, "count")
     submetric = metric("k6-summary-export.json", "http_req_duration{expected_response:true}:p(95)")
     assert submetric.unit == "ms"
 
@@ -115,7 +115,7 @@ def test_jmeter_results() -> None:
     rows = list(csv.DictReader((HERE / "jmeter.jtl").open(encoding="utf-8")))
     elapsed = [int(r["elapsed"]) for r in rows]
     expected = statistics.quantiles(elapsed, n=100, method="inclusive")[94]
-    assert metric("jmeter.jtl", "elapsed:p(95)") == Metric(expected, "ms")
+    assert metric("jmeter.jtl", "elapsed:p(95)") == Metric(expected, "ms", "p95")
     checkout = [int(r["elapsed"]) for r in rows if r["label"] == "Checkout"]
     assert metric("jmeter.jtl", "elapsed{label:Checkout}:avg").value == statistics.mean(checkout)
     assert metric("jmeter.jtl", "errors:rate").value == 0.5
@@ -152,7 +152,7 @@ def test_a_met_target_passes(repo: Path) -> None:
     [made] = evidence(recorded.records)
     assert made["criterion"] == f"{INTENT}@1#AC-3"
     assert made["measures"] == [
-        {"name": "responseTimeP95", "value": 5.975712799999998, "unit": "ms"}
+        {"name": "responseTimeP95", "value": 5.975712799999998, "unit": "ms", "statistic": "p95"}
     ]
     assert made["result"] == "pass"
     [test] = [r for r in recorded.records if r["type"] == "artifact"]
@@ -164,7 +164,9 @@ def test_a_missed_target_fails(repo: Path) -> None:
     target = {"metric": "errorRate", "operator": "lt", "value": 0.01}
     recorded = run(repo, "jmeter.jtl", {"AC-3": "errors:rate"}, intent=approved(target))
     [made] = evidence(recorded.records)
-    assert made["measures"] == [{"name": "errorRate", "value": 0.5}]
+    assert made["measures"] == [
+        {"name": "errorRate", "value": 0.5, "statistic": "rate", "window": "PT0S"}  # under 1 s
+    ]
     assert made["result"] == "fail"
     assert made["observedAt"] == "2026-10-29T09:54:30Z"  # the last sample
 
@@ -207,7 +209,7 @@ def test_written_from_the_intent_counts_for_coverage(repo: Path) -> None:
     actors = [records.actor(kind="human", name=n, created_at=AT, id=i) for n, i in
               [("PO", PO), ("QE", QE)]]  # fmt: skip
     ci = records.actor(kind="tool", name="CI", version="7", created_at=AT, id=f"{NS}/actors/ci")
-    bundle = {"ois": "0.1", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
+    bundle = {"ois": "0.2", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
               "records": [intent, decision, build, *actors, ci, *recorded.records]}  # fmt: skip
     assert validate(bundle).conforms
 
@@ -242,7 +244,114 @@ def test_cli_records_measures(
 def test_a_value_without_unit_against_a_target_with_one_is_noted(repo: Path) -> None:
     recorded = run(repo, "k6-summary-export.json", {"AC-3": "http_reqs:count"})
     [made] = evidence(recorded.records)
-    assert made["measures"] == [{"name": "responseTimeP95", "value": 40}]
+    assert made["measures"] == [{"name": "responseTimeP95", "value": 40, "statistic": "count"}]
     assert any("http_reqs:count has no unit, the target is in ms" in n for n in recorded.notes)
     timed = run(repo, "k6-summary-export.json", {"AC-3": "http_req_duration:p(95)"})
     assert timed.notes == []
+
+
+# --- Conditions of a target (specification section 4.2) -------------------------------------------
+
+CONDITIONS = {
+    "metric": "responseTime", "statistic": "p95", "operator": "lte", "value": 500, "unit": "ms",
+    "window": "PT10M", "environment": "production",
+}  # fmt: skip
+P95 = {"AC-3": "http_req_duration:p(95)"}
+UNCOVERED = "the evidence does not cover the criterion"
+
+
+def test_a_metric_states_its_statistic() -> None:
+    assert metric("k6-summary-export.json", "http_req_duration:avg").statistic == "mean"
+    assert metric("k6-summary-export.json", "http_req_duration:med").statistic == "p50"
+    assert metric("k6-summary-export.json", "http_req_duration:max").statistic == "max"
+    assert metric("k6-summary-export.json", "http_req_failed:rate").statistic == "rate"
+    assert metric("k6-handle-summary.json", "checkout_failed:value").statistic is None
+    assert metric("jmeter.jtl", "elapsed:p(99.9)").statistic == "p99.9"
+    assert metric("jmeter.jtl", "errors:rate").statistic == "rate"
+    assert metric("jmeter.jtl", "samples:count").statistic == "count"
+
+
+def test_results_name_the_period_they_cover() -> None:
+    rows = list(csv.DictReader((HERE / "jmeter.jtl").open(encoding="utf-8")))
+    start = min(int(r["timeStamp"]) for r in rows)
+    end = max(int(r["timeStamp"]) + int(r["elapsed"]) for r in rows)
+    assert read((HERE / "jmeter.jtl").read_bytes(), AT).window == f"PT{(end - start) // 1000}S"
+    assert read((HERE / "k6-handle-summary.json").read_bytes(), AT).window == "PT0S"  # 0.24 ms
+    assert read((HERE / "k6-summary-export.json").read_bytes(), AT).window is None
+
+
+def test_a_measure_states_statistic_and_window_and_the_evidence_its_environment(
+    repo: Path,
+) -> None:
+    recorded = run(
+        repo, "k6-summary-export.json", P95, intent=approved(CONDITIONS), window="PT15M",
+        environment="production",
+    )  # fmt: skip
+    [made] = evidence(recorded.records)
+    assert made["measures"] == [
+        {"name": "responseTime", "value": 5.975712799999998, "unit": "ms", "statistic": "p95",
+         "window": "PT15M"}
+    ]  # fmt: skip
+    assert (made["environment"], made["result"]) == ("production", "pass")
+    assert recorded.notes == []
+    assert validate(made).conforms
+
+
+def test_a_target_without_conditions_still_gets_statistic_and_window(repo: Path) -> None:
+    recorded = run(repo, "jmeter.jtl", {"AC-3": "elapsed:p(95)"})
+    [measure] = evidence(recorded.records)[0]["measures"]
+    assert measure["statistic"] == "p95"
+    assert measure["window"].startswith("PT")
+    assert "environment" not in evidence(recorded.records)[0]
+
+
+def test_another_statistic_than_the_target_asks_for_is_refused(repo: Path) -> None:
+    with pytest.raises(
+        MeasureError, match="http_req_duration:avg is mean, the target asks for p95"
+    ):
+        run(
+            repo, "k6-summary-export.json", {"AC-3": "http_req_duration:avg"},
+            intent=approved(CONDITIONS),
+        )  # fmt: skip
+
+
+def test_conditions_the_run_does_not_meet_are_noted(repo: Path) -> None:
+    recorded = run(
+        repo, "k6-summary-export.json", P95, intent=approved(CONDITIONS), environment="staging"
+    )
+    assert recorded.notes == [
+        "AC-3: the results name no period, the target asks for PT10M or longer (--window); "
+        + UNCOVERED,
+        f"AC-3: ran in staging, the target asks for production; {UNCOVERED}",
+    ]
+    recorded = run(repo, "k6-summary-export.json", P95, intent=approved(CONDITIONS), window="PT5M")
+    assert recorded.notes == [
+        f"AC-3: measured over PT5M, the target asks for PT10M or longer; {UNCOVERED}",
+        f"AC-3: no environment named, the target asks for production (--environment); {UNCOVERED}",
+    ]
+
+
+def test_cli_takes_window_and_environment(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / ".ois"
+    intent, decision = approved(CONDITIONS, with_decision=True)
+    for record in (intent, decision):
+        path = out / f"{record['type']}s" / "INT-9.ois.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(record))
+    args = ["measure", str(HERE / "k6-summary-export.json"), "--intent", f"{INTENT}@1"]
+    args += [
+        "--criterion",
+        "AC-3=http_req_duration:p(95)",
+        "--test",
+        str(repo / "load/checkout.js"),
+    ]
+    args += ["--test-producer", QE, "--namespace", NS, "--output-dir", str(out)]
+    assert ois([*args, "--window", "PT15M", "--environment", "production"]) == 0
+    assert UNCOVERED not in capsys.readouterr().err
+    [made] = [json.loads(p.read_text()) for p in (out / "evidence").iterdir()]
+    assert made["measures"][0]["window"] == "PT15M"
+    assert made["environment"] == "production"
+    assert ois([*args, "--window", "P1M"]) == 2
+    assert "P1M" in capsys.readouterr().err
