@@ -2,7 +2,8 @@
 jest-junit 17.0.0, Playwright 1.64.1, JUnit 6.1.3 with Surefire 3.6.1 and Gradle 9.8.2, Go 1.27.3
 and .NET SDK 10.0.403 with xUnit and MSTest (failure texts shortened, paths those of a CI checkout).
 Each run has AC-1 passing, AC-2 failing and a test without a key; Playwright names AC-1 by its tag
-option and JUnit AC-2 by @Tag, neither of which reaches the report."""
+option and JUnit AC-2 by @Tag, neither of which reaches the report. pytest-two-intents.xml: tests
+that name INT-7, INT-8 or INT-9 with the key, or no intent, in two files."""
 
 import json
 import subprocess
@@ -17,11 +18,12 @@ from ois_tools.cli import main as ois
 from ois_tools.formats import JUnitReport
 from ois_tools.formats import TestCase as Case
 from ois_tools.intents import approve, seal
-from ois_tools.junit import Options, keys_of, record_run, to_bundle
+from ois_tools.junit import Options, intents_of, keys_of, record_run, to_bundle
 
 HERE = Path(__file__).parent / "junit"
 NS = "https://ois.acme.example"
 INTENT = f"{NS}/intents/INT-7"
+REMINDERS = f"{NS}/intents/INT-8"
 PO = f"{NS}/actors/po-7f3a"
 QE = f"{NS}/actors/qe-2c9d"
 DEV = f"{NS}/actors/dev-agent@2.1"
@@ -30,6 +32,7 @@ RUNTIME = f"{NS}/actors/agent-runtime@4.3"
 AT = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
 FILES = [
     "tests/test_rounding.py",
+    "tests/test_reminders.py",
     "tests/rounding.test.js",
     "jest/rounding.test.cjs",
     "tests/rounding.spec.ts",
@@ -67,22 +70,35 @@ def git(root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def approved(with_decision: bool = False) -> Any:
+ROUNDING = {"AC-1": "Totals round down", "AC-2": "Negatives are rejected"}
+
+
+def approved(
+    with_decision: bool = False,
+    id: str = INTENT,
+    criteria: dict[str, str] = ROUNDING,
+    version: int = 1,
+) -> Any:
     draft = {
         "ois": "0.2",
         "type": "intent",
-        "id": INTENT,
+        "id": id,
         "createdAt": "2026-10-29T08:00:00Z",
-        "version": 1,
+        "version": version,
         "title": "Invoices round to five Rappen",
         "status": "draft",
         "criteria": [
             {"key": key, "statement": text, "notation": "text", "kind": "functional"}
-            for key, text in [("AC-1", "Totals round down"), ("AC-2", "Negatives are rejected")]
+            for key, text in criteria.items()
         ],
     }
     intent, decision = approve(seal(draft), decided_by=PO, decided_at=AT)
     return (intent, decision) if with_decision else intent
+
+
+def reminders(with_decision: bool = False) -> Any:
+    criteria = {"AC-1": "A reminder names the rounded total", "AC-3": "It follows after 30 days"}
+    return approved(with_decision, REMINDERS, criteria)
 
 
 def report(name: str) -> JUnitReport:
@@ -90,7 +106,7 @@ def report(name: str) -> JUnitReport:
 
 
 def run(repo: Path, *names: str, **options: Any) -> Any:
-    options.setdefault("intent", approved())
+    options.setdefault("intents", [options.pop("intent", None) or approved()])
     options.setdefault("test_producer", QE)
     return record_run(
         [report(name) for name in names],
@@ -147,8 +163,10 @@ def violations(document: dict[str, Any]) -> list[str]:
 # --- Criterion keys -----------------------------------------------------------------------------
 
 
-def case(name: str, properties: tuple[tuple[str, str], ...] = ()) -> Case:
-    return Case("c", name, None, "pass", AT, "r", properties)
+def case(
+    name: str, properties: tuple[tuple[str, str], ...] = (), tags: tuple[str, ...] = ()
+) -> Case:
+    return Case("c", name, None, "pass", AT, "r", properties, tags)
 
 
 def test_keys_from_the_name_and_from_properties() -> None:
@@ -247,6 +265,90 @@ def test_a_draft_intent_is_refused(repo: Path) -> None:
         run(repo, "pytest.xml", intent=draft)
 
 
+# --- Several intents ----------------------------------------------------------------------------
+
+TWO = "pytest-two-intents.xml"
+
+
+def criteria(records: list[dict[str, Any]]) -> dict[str, str]:
+    """Result by criterion, without the namespace."""
+    return {
+        e["criterion"].removeprefix(f"{NS}/intents/"): e["result"]
+        for e in by_type(records, "evidence")
+    }
+
+
+def test_a_test_names_an_intent_by_the_last_part_of_its_id() -> None:
+    names = ["INT-7", "INT-8", "checkout"]
+    assert intents_of(case("INT-7 AC-1 rounds down"), names) == ["INT-7"]
+    assert intents_of(case("rounds", (("criterion", "INT-8 AC-1"),)), names) == ["INT-8"]
+    assert intents_of(case("rounds", tags=("checkout", "AC-1")), names) == ["checkout"]
+    assert intents_of(case("INT-70 AC-1, xINT-7 and PRE-INT-8"), names) == []
+    assert intents_of(case("AC-1 rounds down", (("owner", "INT-7"),)), names) == []
+
+
+def test_a_test_gives_evidence_for_the_intent_it_names(repo: Path) -> None:
+    recorded = run(repo, TWO, intents=[approved(), reminders()])
+    assert criteria(recorded.records) == {
+        "INT-7@1#AC-1": "pass",
+        "INT-7@1#AC-2": "fail",
+        "INT-8@1#AC-1": "pass",
+        "INT-8@1#AC-3": "pass",  # names no intent: only INT-8 has AC-3
+    }
+    assert validate(bundle(*reminders(with_decision=True), *recorded.records)).conforms
+
+
+def test_a_key_of_several_intents_without_an_intent_gives_no_evidence(repo: Path) -> None:
+    recorded = run(repo, TWO, intents=[approved(), reminders()])
+    assert (
+        "tests.test_reminders.test_names_no_intent: AC-1 is a criterion of INT-7 and INT-8; "
+        "name one of them in the test" in recorded.unmatched
+    )
+
+
+def test_a_test_for_an_intent_of_another_run_gives_no_evidence(repo: Path) -> None:
+    archive = approved(id=f"{NS}/intents/INT-9")
+    recorded = run(repo, TWO, known=[reminders(), archive])
+    assert len(by_type(recorded.records, "evidence")) == 3  # INT-7 AC-1, AC-2; AC-1 without intent
+    assert set(criteria(recorded.records)) == {"INT-7@1#AC-1", "INT-7@1#AC-2"}
+    assert recorded.other_intents == 2  # the tests for INT-8 and INT-9
+    assert not any("INT-8" in u or "INT-9" in u for u in recorded.unmatched)
+
+
+def test_a_key_that_the_named_intent_lacks_gives_no_evidence(repo: Path) -> None:
+    only_first = approved(criteria={"AC-1": "Totals round down"})
+    recorded = run(repo, TWO, intents=[only_first, reminders()])
+    assert "INT-7@1#AC-2" not in criteria(recorded.records)
+    assert any(u.endswith(f"AC-2 is not a criterion of {INTENT}@1") for u in recorded.unmatched)
+
+
+def test_a_file_with_tests_for_two_intents_declares_the_criteria_of_both(repo: Path) -> None:
+    recorded = run(repo, TWO, intents=[approved(), reminders()], written_from_intent=True)
+    rounding = next(t for t in by_type(recorded.records, "artifact") if "rounding" in t["path"])
+    assert rounding["context"] == [f"{INTENT}@1#AC-1", f"{INTENT}@1#AC-2", f"{REMINDERS}@1#AC-1"]
+    assert {e["derivedFrom"] for e in by_type(recorded.records, "evidence")} == {"intent"}
+    result = validate(bundle(*reminders(with_decision=True), *recorded.records))
+    assert result.conforms
+    assert {r.rule for r in result.reports} == {"R12"}
+
+
+def test_a_test_that_names_two_intents_with_the_key_gives_no_evidence(repo: Path) -> None:
+    text = (HERE / TWO).read_text(encoding="utf-8")
+    both = JUnitReport(text.replace('"INT-7 AC-1"', '"INT-7 INT-8 AC-1"').encode(), AT)
+    recorded = record_run(
+        [both], intents=[approved(), reminders()], test_producer=QE, namespace=NS, repo=repo,
+        created_at=AT,
+    )  # fmt: skip
+    assert "INT-7@1#AC-1" not in criteria(recorded.records)
+    assert any("test_rounds_down: AC-1 is a criterion of INT-7 and INT-8" in u
+               for u in recorded.unmatched)  # fmt: skip
+
+
+def test_two_intents_that_tests_name_alike_are_refused(repo: Path) -> None:
+    with pytest.raises(ValueError, match=r"INT-7@1 and .*INT-7@2 are both named INT-7"):
+        run(repo, TWO, intents=[approved(), approved(version=2)])
+
+
 # --- Derivation ---------------------------------------------------------------------------------
 
 
@@ -343,7 +445,7 @@ def test_a_retried_test_keeps_its_worst_result(repo: Path) -> None:
     passing = text.replace('<failure message="assert 1 == 2">shortened</failure>', "")
     reports = [JUnitReport(passing.encode(), AT), report("pytest.xml")]
     recorded = record_run(
-        reports, intent=approved(), test_producer=QE, namespace=NS, repo=repo, created_at=AT
+        reports, intents=[approved()], test_producer=QE, namespace=NS, repo=repo, created_at=AT
     )
     assert results(recorded.records)["AC-2"] == ("fail", "unknown")
     assert len(by_type(recorded.records, "evidence")) == 2
@@ -356,6 +458,33 @@ def write_intent(directory: Path) -> None:
     (directory / "intents").mkdir(parents=True)
     path = directory / "intents" / "INT-7-v1.ois.json"
     path.write_text(json.dumps(approved()), encoding="utf-8")
+
+
+def test_cli_records_evidence_for_several_intents(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "ois"
+    write_intent(out)
+    (out / "intents" / "INT-8-v1.ois.json").write_text(json.dumps(reminders()), encoding="utf-8")
+    args = ["junit", str(HERE / TWO), "--intent", f"{INTENT}@1", "--intent", f"{REMINDERS}@1"]
+    args += ["--test-producer", QE, "--namespace", NS, "--repo", str(repo)]
+    assert ois([*args, "--output-dir", str(out), "--written-from-intent"]) == 0
+    err = capsys.readouterr().err
+    assert "ois junit: 4 results: 4 derived from the intent, 0 not\n" in err
+    assert "ois junit: 1 test without a criterion key\n" in err
+    assert "AC-1 is a criterion of INT-7 and INT-8; name one of them in the test\n" in err
+    assert len(list((out / "artifacts").iterdir())) == 2
+
+
+def test_cli_counts_the_tests_for_other_intents(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "ois"
+    write_intent(out)
+    (out / "intents" / "INT-8-v1.ois.json").write_text(json.dumps(reminders()), encoding="utf-8")
+    args = ["junit", str(HERE / TWO), "--intent", f"{INTENT}@1", "--test-producer", QE]
+    assert ois([*args, "--namespace", NS, "--repo", str(repo), "--output-dir", str(out)]) == 0
+    assert "ois junit: 1 test for another intent among the records\n" in capsys.readouterr().err
 
 
 def test_cli_records_evidence_for_an_intent(

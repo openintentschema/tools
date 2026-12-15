@@ -62,6 +62,7 @@ class Recorded:
     unmatched: list[str] = field(default_factory=list)  # results without evidence, and why
     notes: list[str] = field(default_factory=list)  # evidence not derived from the intent, why
     without_key: int = 0  # tests that name no criterion
+    other_intents: int = 0  # tests that name only intents the run is not for
 
 
 @dataclass(frozen=True)

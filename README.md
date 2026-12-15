@@ -215,9 +215,15 @@ ois junit build/test-results/test/*.xml --namespace https://ois.acme.example \
   Playwright), from tags and test categories (Playwright and Vitest JSON, TRX), or from the test
   name between non-alphanumeric characters (`@DisplayName`, Jest, Vitest, Go subtests);
   `--key-pattern` changes the pattern. Tests without a key are counted and skipped.
+- **Several intents** in one run: repeat `--intent`. A key counts for the one intent that has
+  such a criterion. Where several have it, the test names its intent too, by the last part of
+  the intent's id and in the same places as the key: `INT-7 AC-1`. A test that names an intent
+  counts for that intent only, also when the run is not for it and it is among the records; a
+  key that still fits several intents gives no evidence and is reported.
 - **Records** go to `.ois/`: evidence per test and key, and a test artifact per file. A test
   artifact already recorded there or in `--records` for the same file content is reused, so an
-  agent runtime's context counts.
+  agent runtime's context counts. A file with tests for several intents is one artifact, whose
+  context holds the criteria of all of them when they are recorded in one run.
 - **`--test-model REF`**, repeatable, names the models behind a `--test-producer` that is an
   agent (R19); `ois cucumber` and `ois measure` take it too.
 - **`derivedFrom: intent`** where R4 and R5 allow it, otherwise `unknown`. `--written-from-intent`

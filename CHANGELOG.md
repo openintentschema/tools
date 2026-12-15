@@ -5,6 +5,16 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+- `ois junit` takes `--intent` more than once. A key counts for the one intent that has such a
+  criterion; where several have it, the test names its intent too, by the last part of the
+  intent's id (`INT-7 AC-1`), in a `criterion` property, a tag or its name. A key that fits
+  several intents gives no evidence and is reported.
+- `ois junit`: a test that names an intent among the records which the run is not for gives no
+  evidence, and such tests are counted. Before, a run for `INT-7` took a test named
+  `INT-8 AC-1` as evidence for `AC-1` of `INT-7`.
+- `ois junit`: a test file with tests for several intents gets the criteria of all of them as
+  its context when they are recorded in one run.
+
 ## 0.17.0 (2026-12-15)
 
 Draft 6 of the specification, which is version 0.2: records carry `"ois": "0.2"`, and the
