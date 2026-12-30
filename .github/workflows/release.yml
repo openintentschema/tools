@@ -43,9 +43,31 @@ jobs:
           path: SHA256SUMS
           overwrite: true
 
+  requirements:
+    name: Read who approved the requirements
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Keep the pseudonym and the time of a merge, not the login
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVER: ${{ secrets.RELEASE_APPROVER }}
+        run: |
+          uv run --locked --no-dev python scripts/release_passport.py requirements \
+            --output requirements.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: requirements
+          path: requirements.json
+          overwrite: true
+
   evidence:
     name: Test the wheel for conformance and record the results
-    needs: build
+    needs: [build, requirements]
     runs-on: ubuntu-latest
     outputs:
       conformance: ${{ steps.record.outputs.conformance }} # empty if the tests did not run
@@ -58,7 +80,8 @@ jobs:
           path: dist/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sums
+          pattern: "{sums,requirements}"
+          merge-multiple: true
       - name: Install the wheel, with the locked dependencies
         run: |
           uv sync --locked --no-install-project
@@ -67,6 +90,7 @@ jobs:
         run: |
           uv run --no-sync python scripts/release_passport.py evidence \
             --dist dist --sums SHA256SUMS --workflow-ref "$GITHUB_WORKFLOW_REF" \
+            --requirements requirements.json \
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --output ois-bundle.json
       - env:
@@ -246,10 +270,12 @@ jobs:
               --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com
           done
-      - name: Conforms to the specification
+      - name: Conforms to the specification, and ois finds the same signer and files
         run: |
           uv run --no-sync ois trust update --output trusted_root.json
-          uv run --no-sync ois validate "$PASSPORT" --trusted-root trusted_root.json
+          files=(); for file in dist/*; do files+=(--artifact "$file"); done
+          uv run --no-sync ois validate "$PASSPORT" --trusted-root trusted_root.json "${files[@]}" \
+            --signer "https://token.actions.githubusercontent.com=https://github.com/$GITHUB_WORKFLOW_REF"
       - name: States what was built
         run: |
           jq -e --slurpfile built passport.json '

@@ -60,15 +60,19 @@ jobs:
         run: |
           run=(--sums SHA256SUMS --workflow-ref "$GITHUB_WORKFLOW_REF"
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
-          uv run --no-sync python scripts/release_passport.py evidence "${run[@]}" \
-            --dist dist --output ois-bundle.json
+          uv run --no-sync python scripts/release_passport.py requirements --trial \
+            --output requirements.json
+          uv run --no-sync python scripts/release_passport.py evidence "${run[@]}" --trial \
+            --requirements requirements.json --dist dist --output ois-bundle.json
           jq -n '{environment: "rehearsal", state: "approved", decidedAt: (now | todate),
             decidedBy: {name: "maintainer-7d31"}}' > approval.json
           uv run --no-sync ois key generate trial
           uv run --no-sync python scripts/release_passport.py passport "${run[@]}" \
             --records ois-bundle.json --approval approval.json --sign trial.key \
             --output passport.json --predicate predicate.json
-          uv run --no-sync ois validate passport.json --trusted-key trial.pub
+          files=(); for file in dist/*; do files+=(--artifact "$file"); done
+          uv run --no-sync ois validate passport.json --trusted-key trial.pub "${files[@]}" \
+            --signer "$(jq -r '.signatures[0].keyid' passport.json)"
           jq '.payload | @base64d | fromjson' passport.json > statement.json
           uv run --no-sync python scripts/release_passport.py summary --passport statement.json \
             --output summary.md
