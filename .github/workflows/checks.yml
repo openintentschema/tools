@@ -68,6 +68,10 @@ jobs:
             --records ois-bundle.json --approval approval.json --sign trial.key \
             --output passport.json --predicate predicate.json
           uv run --no-sync ois validate passport.json --trusted-key trial.pub
+          jq '.payload | @base64d | fromjson' passport.json > statement.json
+          uv run --no-sync python scripts/release_passport.py summary --passport statement.json \
+            --output summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
   image:
     name: Container image

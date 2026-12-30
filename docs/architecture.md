@@ -506,6 +506,10 @@ the passport states is true, also what looks modest.
 - **Checked before it is published.** `check` verifies the signed file as the README describes and
   compares it with what `passport` built. A GitHub release is immutable once published, so it is
   drafted first.
+- **Readable without tools.** The signed file is encoded, so `check` writes the release text from the
+  passport it has just verified: a table of who did what. It is an artifact of its own and not an
+  asset of the release. When code and tests were written is left out, because their records only say
+  when they were recorded. The job summary shows the same, also in a rehearsal.
 - **Rehearsal.** Started by hand, the workflow runs up to `check` with the environment `rehearsal`
   in place of `pypi`. A re-run uses the workflow of its tag, so a mistake found only at the
   release would leave that version without a passport. A rehearsal cannot pass for a release:

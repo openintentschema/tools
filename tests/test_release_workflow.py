@@ -137,6 +137,18 @@ def test_the_approval_is_asked_for_until_github_answers(
         assert json.loads((tmp_path / "jobs.json").read_text()) == {"jobs": []}
 
 
+def test_the_release_text_comes_from_the_checked_passport() -> None:
+    names = [step.get("name", "") for step in JOBS["check"]["steps"]]
+    assert names.index("Who did what") > names.index("States what was built")
+    assert "GITHUB_STEP_SUMMARY" in scripts("check")  # so that a rehearsal shows it too
+    downloads = [s["with"] for s in JOBS["release"]["steps"] if "uses" in s]
+    [files] = [d["path"] for d in downloads if "checked" in d.get("pattern", "")]
+    [text] = [d["path"] for d in downloads if d.get("name") == "summary"]
+    assert files != text  # the text is not an asset
+    assert f"cat {text}summary.md" in scripts("release")
+    assert "--notes-file" in scripts("release")
+
+
 @pytest.mark.parametrize("path", sorted(WORKFLOW.parent.glob("*.yml")), ids=lambda path: path.name)
 def test_every_action_is_pinned(path: Path) -> None:
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if "uses:" in line]

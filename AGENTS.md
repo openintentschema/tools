@@ -18,8 +18,8 @@ decided there; `fixtures/README.md` there fixes how each rule is read. If the tw
 specification wins and a gap is fixed there by RFC, not worked around here. Nothing here may
 depend on, name or favour a product or vendor. Records under `.ois/` state who produced what,
 with agent, model and provider, because the specification requires it (R19); that is a fact and no
-preference. A second implementation of the validator, for
-Node.js, lives in [openintentschema/tools-js](https://github.com/openintentschema/tools-js); a
+preference. The release text made from them repeats it. A second implementation of the validator,
+for Node.js, lives in [openintentschema/tools-js](https://github.com/openintentschema/tools-js); a
 rule change lands in both.
 
 ## Where things are
