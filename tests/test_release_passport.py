@@ -21,6 +21,7 @@ from release_passport import (
     main,
     passport,
     release_build,
+    summary,
     target,
 )
 from test_fixtures import IMPLEMENTED
@@ -405,3 +406,67 @@ def test_the_command_writes_the_passport_its_predicate_and_a_trial_signature(
     opened = open_envelope(signed, [load_public_key(public)])
     assert opened.payload["predicate"] == json.loads((job / "predicate.json").read_text())
     assert reported(signed, trusted_keys=[load_public_key(public)]) == set()
+
+
+# --- who did what -----------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def statement(recorded: dict[str, Any], dist: Path) -> dict[str, Any]:
+    return passport(recorded, checksums(dist), GRANTED, RELEASE)
+
+
+def rows(text: str) -> list[list[str]]:
+    lines = [line for line in text.splitlines() if line.startswith("| ")]
+    return [[cell.strip() for cell in line.strip("|").split(" | ")] for line in lines[2:]]
+
+
+def test_the_summary_says_who_did_what_and_when(statement: dict[str, Any]) -> None:
+    found = {
+        what.split(":")[0].split(" ([")[0]: (who, when)
+        for what, who, when in rows(summary(statement))
+    }
+    agent, _ = found["Conformance tests written"]
+    assert agent.startswith("Claude Code ") and "Claude Fable 5.2, Claude Opus 5.6" in agent
+    [code] = [who for what, (who, _) in found.items() if what.startswith("Code written")]
+    assert code == agent
+    [approval] = [
+        r for r in statement["predicate"]["records"] if r.get("gate") == "intent-approval"
+    ]
+    at = approval["decidedAt"][:16].replace("T", " ")
+    assert found["Requirements approved"] == ("maintainer-7d31", at)
+    assert found["Release approved"] == ("maintainer-7d31", "2026-12-30 16:06")
+    assert found["Package built"][0] == "Release workflow 0.19.1"
+
+
+def test_the_summary_gives_no_time_for_code_and_tests(statement: dict[str, Any]) -> None:
+    written = [
+        row for row in rows(summary(statement)) if "written" in row[0] and "Req" not in row[0]
+    ]
+    assert [when for _, _, when in written] == ["", ""]  # recorded is not written
+    assert "several versions of this agent" in summary(statement)
+
+
+def test_the_summary_counts_the_criteria_that_passed(
+    repo: Path, dist: Path, statement: dict[str, Any]
+) -> None:
+    assert f"22 of 22 criteria passed ([run]({RUN}))" in summary(statement)
+    assert "Intent coverage: 0 %" in summary(statement)
+    broken = json.loads(json.dumps(statement))
+    [one] = [r for r in broken["predicate"]["records"] if r.get("criterion", "").endswith("#R5")]
+    one["result"] = "fail"
+    assert "21 of 22 criteria passed" in summary(broken)
+
+
+def test_a_title_cannot_break_the_table(statement: dict[str, Any]) -> None:
+    odd = json.loads(json.dumps(statement))
+    [intent] = [r for r in odd["predicate"]["records"] if r["type"] == "intent"]
+    intent["title"] = "a | b\nc"
+    assert "a \\| b c" in summary(odd)
+
+
+def test_the_command_writes_the_summary(job: Path, statement: dict[str, Any]) -> None:
+    (job / "passport.json").write_text(json.dumps(statement))
+    files = ["--passport", str(job / "passport.json"), "--output", str(job / "summary.md")]
+    assert main(["summary", *files]) == 0
+    assert (job / "summary.md").read_text() == summary(statement)

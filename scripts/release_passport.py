@@ -220,6 +220,74 @@ def passport(bundle: Record, sums: str, approved: Mapping[str, str], goal: Targe
     )
 
 
+def summary(statement: Record) -> str:
+    """Who did what, as the passport states it: a Markdown table for the release text."""
+    predicate = statement["predicate"]
+    found = predicate["records"]
+    actors = {records.reference(r): r for r in found if r["type"] == "actor"}
+    intents = [r for r in found if records.reference(r) in predicate["intents"]]
+    approved = {
+        (r["gate"], r["subject"]): r
+        for r in found
+        if r["type"] == "decision" and r["outcome"] == "approved"
+    }
+    rows: list[tuple[str, str, str]] = []
+
+    def name(reference: str) -> str:
+        return " ".join(filter(None, (actors[reference].get(k) for k in ("name", "version"))))
+
+    def add(what: str, record: Record, who: str, when: str | None) -> None:
+        models = ", ".join(name(model) for model in record.get("models", []))
+        at = record[when][:16].replace("T", " ") if when else ""
+        rows.append((what, name(record[who]) + (f" ({models})" if models else ""), at))
+
+    for intent in intents:
+        what = f"{intent['title']}, version {intent['version']}, {len(intent['criteria'])} criteria"
+        add(f"Requirements written: {what}", intent, "producedBy", "createdAt")
+        approval = approved["intent-approval", records.reference(intent)]
+        add("Requirements approved", approval, "decidedBy", "decidedAt")
+    [code], [test] = (
+        [r for r in found if r["type"] == "artifact" and r["kind"] == kind]
+        for kind in ("code", "test")
+    )
+    # both were recorded in this run; when they were written is not known
+    add(f"Code written, commit `{code['digest']['gitCommit'][:7]}`", code, "producedBy", None)
+    add("Conformance tests written", test, "producedBy", None)
+    released = release_build(found)
+    add("Package built", released, "producedBy", "createdAt")
+    results: dict[str, set[str]] = {
+        f"{records.reference(intent)}#{c['key']}": set()
+        for intent in intents
+        for c in intent["criteria"]
+    }
+    tested = [r for r in found if r["type"] == "evidence" and r["criterion"] in results]
+    for record in tested:
+        results[record["criterion"]].add(record["result"])
+    passed = sum(result == {"pass"} for result in results.values())
+    what = f"Package tested: {passed} of {len(results)} criteria passed ([run]({tested[0]['run']}))"
+    add(what, max(tested, key=lambda r: str(r["observedAt"])), "recordedBy", "observedAt")
+    add("Release approved", approved["release", released["id"]], "decidedBy", "decidedAt")
+
+    release = predicate["release"]
+    coverage = next(m["value"] for m in predicate["assessments"] if m["name"] == "intentCoverage")
+    lines = [
+        f"## Who did what in {release['name']} {release['version']}",
+        "",
+        "| What | Who | When (UTC) |",
+        "| --- | --- | --- |",
+        *(
+            f"| {' | '.join(' '.join(cell.split()).replace('|', chr(92) + '|') for cell in row)} |"
+            for row in rows
+        ),
+        "",
+        code["extensions"][EXTENSION]["authorship"],
+        "",
+        f"Intent coverage: {round(coverage * 100, 1):g} %. It counts tests that someone other than "
+        "the author of the code wrote from the requirements alone.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def conformance_tests(report: Path) -> bool:
     command = [sys.executable, "-m", "pytest", "-q", CONFORMANCE, "--junitxml", str(report)]
     return subprocess.run(command).returncode == 0
@@ -253,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
     built.add_argument("--predicate", type=Path, required=True, help="its predicate, to attest")
     built.add_argument("--sign", type=Path, metavar="KEY", help="sign with a key, to try it out")
     built.set_defaults(handle=_passport)
+
+    told = commands.add_parser("summary", help="who did what, for the release text")
+    told.add_argument("--passport", type=Path, required=True, help="the output of `passport`")
+    told.add_argument("--output", type=Path, required=True, help="Markdown")
+    told.set_defaults(handle=_summary)
 
     args = parser.parse_args(argv)
     try:
@@ -299,6 +372,10 @@ def _passport(args: argparse.Namespace) -> None:
     if args.sign:
         statement = sign(statement, load_private_key(args.sign.read_bytes()))
     _write(args.output, statement)
+
+
+def _summary(args: argparse.Namespace) -> None:
+    args.output.write_text(summary(_read(args.passport)), encoding="utf-8")
 
 
 def _target(args: argparse.Namespace) -> Target:

@@ -90,7 +90,8 @@ From 0.19.1 on, each
 sdist as published on PyPI, `SHA256SUMS` and a signed Quality Passport,
 `ois-tools-<version>.passport.sigstore.json`. The passport states what the validator has to do (an
 approved intent with a criterion per rule), how the conformance tests of this wheel ended, and who
-approved the release.
+approved the release. From the version after 0.19.1 on, the text of the release shows who did what,
+as a table made from the passport.
 
 It declares an intent coverage of 0, and that is meant so: the same agent wrote code and tests, so
 no result counts as independent evidence, although every test passed.

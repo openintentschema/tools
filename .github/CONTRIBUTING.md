@@ -11,7 +11,8 @@ Thank you for helping to build the reference tools for the Open Intent Schema.
   Bug fixes, refactoring and tooling can go straight to a pull request here.
 - Nothing in this repository may depend on, name or favour a specific product or vendor.
   Records under `.ois/` state who produced what, with agent, model and provider, because the
-  specification requires it (R19); that is a fact and no preference.
+  specification requires it (R19); that is a fact and no preference. The release text made from them
+  repeats it.
 - Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Developer Certificate of Origin
