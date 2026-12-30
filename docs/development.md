@@ -39,6 +39,7 @@ tests/
 scripts/sync_spec.py copies schema, examples and fixtures from the specification
 spec.lock            the specification commit the copies come from
 scripts/release_passport.py  records a release for its passport (architecture.md)
+release-passport.toml  what the script needs to know: files, tests, who wrote them
 .ois/                the project's own records: actors, the intent of the validator, its approval
 docs/                this file and architecture.md
 .github/             CI and release workflows, the setup action (actions/setup), templates,
@@ -91,12 +92,13 @@ fix.
    `.gitlab/ci/ois.gitlab-ci.yml`; `tests/test_ci_templates.py` checks that they agree. The
    version also stands in the README (image tags, action ref, GitLab include URL) and in the
    header comment of the GitLab template; then run `uv lock`.
-2. Say who wrote what: `[tool.release-passport]` in `pyproject.toml` names the version of the agent
-   that made the latest change and every model that took part. A new version or model first gets
-   its record with `ois record actor` (`OIS_NAMESPACE=https://openintentschema.io/records/tools`).
+2. Say who wrote what: `release-passport.toml` names the version of the agent that made the latest
+   change and every model that took part, each with `since`, the time it was first named. Agents
+   enter themselves (AGENTS.md); the script makes the records. Use the same lines in `tools-js`.
    A known defect of the validator is recorded with `ois record finding` while it is open.
 3. Merge to `main` and wait for CI.
-4. Rehearse if the release jobs, `scripts/release_passport.py` or `.ois/` changed: *Actions →
+4. Rehearse if the release jobs, `scripts/release_passport.py`, `release-passport.toml` or `.ois/`
+   changed: *Actions →
    Publish to PyPI and the container registry → Run workflow* on `main`, then approve
    `rehearsal`. It ends with `check` and publishes no package and no release; the signature is
    entered in the public transparency log all the same.
@@ -117,7 +119,7 @@ new version.
 Beside it, the workflow publishes the signed passport of the release as a GitHub release (reasons
 and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For that:
 
-- **Approve `pypi` as the person in the secret `RELEASE_APPROVER`.** Without the approval of that
+- **Approve `pypi` as a person in the secret `RELEASE_APPROVER`.** Without the approval of such a
   person there is no passport.
 - **If `evidence` is red, reject the release.** `pypi` still asks for the approval when the tests
   passed and only recording them failed; approving then gives a version without a passport.
@@ -130,6 +132,16 @@ and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For tha
   (expected from its source, not yet tried).
 - **The pseudonym `maintainer-7d31` is no secret.** Whoever looks at `MAINTAINERS.md` and at the
   reviews on GitHub can resolve it. It keeps names out of records, which never change.
+
+A new maintainer needs no file and no commit: add the person as required reviewer of the
+environments and to the secret `RELEASE_APPROVER`, one line per person with the login, a pseudonym
+of `maintainer-` and four random hexadecimal digits, and the current time. The pipeline makes the
+record. A login alone stands for `maintainer-7d31`.
+
+```
+<login of the first maintainer>
+<login> maintainer-2c9a 2027-01-15T00:00:00Z
+```
 
 Set once, on GitHub in *Settings*: the secret `RELEASE_APPROVER` with the login of the maintainer
 (*Secrets and variables → Actions*), the environment `rehearsal` with the same person as required

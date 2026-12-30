@@ -62,7 +62,8 @@ jobs:
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
           uv run --no-sync python scripts/release_passport.py evidence "${run[@]}" \
             --dist dist --output ois-bundle.json
-          jq -n '{environment: "rehearsal", state: "approved", decidedAt: (now | todate)}' > approval.json
+          jq -n '{environment: "rehearsal", state: "approved", decidedAt: (now | todate),
+            decidedBy: {name: "maintainer-7d31"}}' > approval.json
           uv run --no-sync ois key generate trial
           uv run --no-sync python scripts/release_passport.py passport "${run[@]}" \
             --records ois-bundle.json --approval approval.json --sign trial.key \

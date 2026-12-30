@@ -1,7 +1,6 @@
 """The records of the project itself: `.ois/` conforms, and its intent covers what the validator
 implements."""
 
-import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,9 +12,6 @@ from ois_tools.authoring import files, load
 from ois_tools.passports import collect, latest_approved
 
 ROOT = Path(__file__).parent.parent
-SETTINGS: dict[str, Any] = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
-    "tool"
-].get("release-passport", {})
 
 
 def committed() -> list[dict[str, Any]]:
@@ -34,13 +30,6 @@ def test_the_intent_has_a_criterion_for_each_rule_the_validator_implements() -> 
     [intent] = [r for r in committed() if records.reference(r) == latest]
     core = {rule for rule in IMPLEMENTED if "/" not in rule}  # without the profiles
     assert {c["key"] for c in intent["criteria"]} == core | {"valid"}
-
-
-def test_producer_and_models_are_committed_actors() -> None:
-    kinds = {records.reference(r): r["kind"] for r in committed() if r["type"] == "actor"}
-    assert kinds[SETTINGS["producer"]] == "agent"
-    assert {kinds[model] for model in SETTINGS["models"]} == {"model"}
-    assert SETTINGS["authorship"]
 
 
 def test_the_approver_is_a_pseudonym_without_identity() -> None:

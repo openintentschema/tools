@@ -68,8 +68,8 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   aside, which fetches a trusted root).
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
-- Tags: `0.19.1`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.1 --owner openintentschema`
+- Tags: `0.19.2`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.2 --owner openintentschema`
   (after `gh auth login`; the [tools page](https://openintentschema.io/develop/tools/#official-packages)
   shows the same check with cosign, which needs no account).
 
@@ -90,8 +90,8 @@ From 0.19.1 on, each
 sdist as published on PyPI, `SHA256SUMS` and a signed Quality Passport,
 `ois-tools-<version>.passport.sigstore.json`. The passport states what the validator has to do (an
 approved intent with a criterion per rule), how the conformance tests of this wheel ended, and who
-approved the release. From the version after 0.19.1 on, the text of the release shows who did what,
-as a table made from the passport.
+approved the release. From 0.19.2 on, the text of the release shows who did what and each
+requirement with its result, made from the passport.
 
 It declares an intent coverage of 0, and that is meant so: the same agent wrote code and tests, so
 no result counts as independent evidence, although every test passed.
@@ -125,7 +125,7 @@ signed.
 Sigstore verification included:
 
 ```yaml
-- uses: openintentschema/tools/.github/actions/setup@v0.19.1   # pin the tag's commit SHA in production
+- uses: openintentschema/tools/.github/actions/setup@v0.19.2   # pin the tag's commit SHA in production
 - run: ois junit build/test-results/test/*.xml --namespace https://ois.acme.example --suite "Team Billing" --output ois-bundle.json
 ```
 
@@ -134,7 +134,7 @@ command:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.1/.gitlab/ci/ois.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.2/.gitlab/ci/ois.gitlab-ci.yml
 
 ois:
   extends: .ois-junit
