@@ -5,6 +5,8 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.19.0 (2026-12-30)
+
 Draft 7 of the specification, which is version 0.3: records carry `"ois": "0.3"`, and the
 passport predicate type, the schema `$id` and the coverage method URI end in `v0.3`. Records and
 passports of version 0.2 are rejected; check them with `ois-tools` 0.17 or 0.18.
