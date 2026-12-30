@@ -72,18 +72,31 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(sarif, indent=2))
     elif args.format == "json":
         out = [
-            {"file": name, "conforms": r.conforms, "reports": [x.as_dict() for x in r.reports]}
+            {
+                "file": name,
+                "conforms": r.conforms,
+                "signers": r.signers,
+                "reports": [x.as_dict() for x in r.reports],
+            }
             for name, r in results.items()
         ]
         print(json.dumps(out, indent=2))
     else:
         for name, result in results.items():
+            for signer in result.signers:
+                print(f"{name}: {_signature(signer)}")
             if not result.reports:
                 print(f"{name}: conforms")
             for report in result.reports:
                 print(f"{name}: {report.level} [{report.rule}] {report.path}: {report.message}")
 
     return EXIT_CONFORMS if all(r.conforms for r in results.values()) else EXIT_VIOLATION
+
+
+def _signature(signer: dict[str, str]) -> str:
+    if "keyId" in signer:
+        return f"signed with key {signer['keyId']}"
+    return f"signed by {signer['subject']} ({signer['issuer']})"
 
 
 def _validate_text(

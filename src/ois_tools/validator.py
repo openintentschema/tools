@@ -35,9 +35,11 @@ def validate(
             return Result(opened.reports)
         document, signers, reports = opened.payload, opened.signers, opened.reports
     result = schema.check(document)
+    subjects: list[dict[str, str]] = []
     if result.conforms and isinstance(document, dict):
         parsed = Document.of(document, signers=signers, enveloped=enveloped, verified=verified)
         result.reports.extend(rules.check(parsed))
         result.reports.extend(declared.check(parsed))
         result.reports.extend(profile_rules.check(parsed, profiles))
-    return Result([*reports, *result.reports])
+        subjects = parsed.subjects
+    return Result([*reports, *result.reports], signers.as_identities(), subjects)
