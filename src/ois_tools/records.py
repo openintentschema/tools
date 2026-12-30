@@ -139,7 +139,6 @@ def artifact(
 ) -> Record:
     """`models` are the models the producer ran on; among the `known` records an agent's
     artifact without them is refused (R19), naming `models_option`."""
-    anchor = next(iter(source.digest.values()))
     fields: Record = {"kind": kind, "location": source.location}
     if source.path is not None:
         fields["path"] = source.path
@@ -152,6 +151,10 @@ def artifact(
         classification=classification,
         mediaType=media_type,
     )
+    anchor = next(iter(source.digest.values()))
+    if source.path is not None or kind == "test":  # one content at many commits and places
+        place = {"location": source.location, "path": source.path, "digest": dict(source.digest)}
+        anchor = _content_hash(place)
     name = id or _id(namespace, "artifacts", f"{_slug(source.name)}-{anchor[:12]}")
     made = _checked(_record("artifact", name, created_at, fields))
     return _among(made, known, rules.r19_models, option=models_option)

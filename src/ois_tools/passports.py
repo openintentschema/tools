@@ -2,6 +2,7 @@
 records and intent coverage, validated before it is returned."""
 
 import copy
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -33,8 +34,9 @@ class Release:
 def collect(documents: Iterable[object]) -> list[Record]:
     """The records of single records, bundles and passports, each once.
 
-    Identical copies are merged; of a draft and its approved record, the approved one stays. Two
-    records with the same id (and version) but different content break R10.
+    Copies are merged; of a draft and its approved record, the approved one stays, and of a record
+    written twice, the earlier one. Two records with the same id (and version) but different
+    content break R10.
     """
     result: list[Record] = []
     position: dict[tuple[str, str], int] = {}
@@ -46,11 +48,26 @@ def collect(documents: Iterable[object]) -> list[Record]:
                 result.append(record)
                 continue
             kept = result[position[key]]
-            if content(kept) != content(record):
+            if content(kept) != content(record) and not _written_twice(kept, record):
                 raise PassportError(f"R10: two records {key[0]} differ in content")
-            if record.get("status") == "approved" and kept.get("status") != "approved":
+            if record["type"] == "intent":
+                if record.get("status") == "approved" and kept.get("status") != "approved":
+                    result[position[key]] = record
+            elif _created(record) < _created(kept):
                 result[position[key]] = record
     return result
+
+
+def _written_twice(a: Record, b: Record) -> bool:
+    """The same record, written by two runs. Not for an intent: its digest covers createdAt."""
+    return a["type"] != "intent" and {**a, "createdAt": None} == {**b, "createdAt": None}
+
+
+def _created(record: Record) -> float:
+    try:
+        return datetime.fromisoformat(str(record.get("createdAt"))).timestamp()
+    except ValueError:  # reported when the records are validated
+        return math.inf
 
 
 def build(

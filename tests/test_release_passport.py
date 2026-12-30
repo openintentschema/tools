@@ -27,6 +27,7 @@ from release_passport import (
 from test_fixtures import IMPLEMENTED
 
 from ois_tools import records, validate
+from ois_tools.passports import collect
 from ois_tools.signing import generate_key, load_public_key, open_envelope
 
 ROOT = Path(__file__).parent.parent
@@ -243,6 +244,27 @@ def test_a_rehearsal_cannot_pass_for_a_release(repo: Path, dist: Path) -> None:
     bundle, _ = evidence(repo, dist, REHEARSAL, suite())
     locations = {r["location"] for r in of(bundle, "artifact", "build")}
     assert locations == {RUN}
+
+
+def test_the_records_of_several_releases_can_be_read_together(repo: Path, tmp_path: Path) -> None:
+    checkout = shutil.copytree(repo, tmp_path / "tools")
+    found = []
+    for version in ("0.19.1", "0.19.2"):  # the tests stay as they are
+        goal = target(SETTINGS, version, TAG.replace("0.19.1", version), RUN)
+        dist = tmp_path / version
+        dist.mkdir()
+        for name in goal.files:
+            (dist / name).write_text(name)
+        found.append(evidence(checkout, dist, goal, suite())[0])
+        commit = ["commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "next"]
+        subprocess.run(["git", "-C", str(checkout), *commit], check=True)
+    together = records.bundle(
+        collect(found), created_at=datetime.now(UTC), namespace=SETTINGS["namespace"]
+    )
+    assert validate(together).conforms
+    assert len(of(together, "artifact", "test")) == 2
+    [adapter] = [r for r in of(together, "actor") if r["id"].endswith("/ois-junit")]
+    assert adapter["createdAt"] <= min(r["createdAt"] for r in of(together, "evidence"))
 
 
 def test_a_failing_test_is_recorded_and_reported(repo: Path, dist: Path) -> None:

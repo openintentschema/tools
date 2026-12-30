@@ -69,6 +69,29 @@ def test_collect_refuses_conflicting_records() -> None:
         collect([*records, changed])
 
 
+def test_collect_takes_a_record_written_twice_once_with_the_earlier_time() -> None:
+    records = fixture_records()
+    [first] = [r for r in records if r["id"] == f"{NS}/artifacts/ART-305"]
+    again = {**first, "createdAt": "2027-01-01T01:00:00+02:00"}
+    for order in ([*records, again], [again, *records]):
+        [kept] = [r for r in collect(order) if r["id"] == first["id"]]
+        assert kept == first
+
+
+def test_collect_leaves_a_malformed_time_to_the_validation() -> None:
+    record = {"ois": "0.3", "type": "actor", "id": f"{NS}/actors/a", "name": "a"}
+    for time in ({}, {"createdAt": "soon"}):
+        dated = {**record, "createdAt": "2026-10-20T15:00:00Z"}
+        assert collect([{**record, **time}, dated]) == [dated]
+
+
+def test_collect_refuses_an_intent_written_at_another_time() -> None:
+    records = fixture_records()
+    [intent] = [r for r in records if r["type"] == "intent"]
+    with pytest.raises(PassportError, match="R10"):  # its digest covers createdAt
+        collect([*records, {**intent, "createdAt": "2027-01-01T00:00:00Z"}])
+
+
 # --- build --------------------------------------------------------------------------------
 
 

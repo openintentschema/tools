@@ -5,6 +5,18 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.19.3 (2026-12-30)
+
+- Records of several runs can be read together, such as those of two jobs of a pipeline or the
+  passports of two releases. `ois passport build`, `ois coverage` and `--records` refused them with
+  "R10: two records … differ in content", for two reasons:
+  - A record written twice, for example the actor of `ois junit`, differed in `createdAt`. It now
+    counts once, with the earlier time. Two intents that differ in it are still refused, because
+    their digest covers it.
+  - A test file that did not change had one id at every commit. The id of a file in Git and of a
+    test now follows its location and path as well. **Such artifacts get another id than before**;
+    a test already among the records keeps its own.
+
 ## 0.19.2 (2026-12-30)
 
 - The text of each GitHub release shows who did what: who wrote and approved the requirements, wrote

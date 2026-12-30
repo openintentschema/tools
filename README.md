@@ -68,8 +68,8 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   aside, which fetches a trusted root).
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
-- Tags: `0.19.2`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.2 --owner openintentschema`
+- Tags: `0.19.3`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.3 --owner openintentschema`
   (after `gh auth login`; the [tools page](https://openintentschema.io/develop/tools/#official-packages)
   shows the same check with cosign, which needs no account).
 
@@ -125,7 +125,7 @@ signed.
 Sigstore verification included:
 
 ```yaml
-- uses: openintentschema/tools/.github/actions/setup@v0.19.2   # pin the tag's commit SHA in production
+- uses: openintentschema/tools/.github/actions/setup@v0.19.3   # pin the tag's commit SHA in production
 - run: ois junit build/test-results/test/*.xml --namespace https://ois.acme.example --suite "Team Billing" --output ois-bundle.json
 ```
 
@@ -134,7 +134,7 @@ command:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.2/.gitlab/ci/ois.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.3/.gitlab/ci/ois.gitlab-ci.yml
 
 ois:
   extends: .ois-junit
