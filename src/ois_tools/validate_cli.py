@@ -1,11 +1,13 @@
 """Command line interface: ois validate FILE..."""
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
+from ois_tools.expectations import parse_signer, unmet
 from ois_tools.keyless import load_trusted_roots
 from ois_tools.profiles import ProfileError, resolve
 from ois_tools.report import Level, Report, Result
@@ -47,8 +49,31 @@ def main(argv: list[str] | None = None) -> int:
         help="also check this profile, by URI or name (regulated/v0.3, autonomy/v0.2); "
         "records may list it too",
     )
+    parser.add_argument(
+        "--signer",
+        action="append",
+        default=[],
+        metavar="SIGNER",
+        help="who has to have signed: ISSUER=SUBJECT of a certificate, or a key id; "
+        "each one given has to",
+    )
+    parser.add_argument(
+        "--artifact",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="FILE",
+        help="a file the passport has to name by its digest; needs --signer, because anyone can "
+        "write a passport about a file",
+    )
     args = parser.parse_args(argv)
+    if args.artifact and not args.signer:
+        parser.error("--artifact needs --signer")
     try:
+        signers = [parse_signer(text) for text in args.signer]
+        artifacts = {
+            str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in args.artifact
+        }
         profiles = [resolve(name) for name in args.profile]
         trusted = load_trusted(args.trusted_key)
         roots = load_trusted_roots(args.trusted_root)
@@ -66,16 +91,21 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_USAGE
         texts[name] = text
         results[name] = _validate_text(text, trusted, roots, profiles)
+    unexpected = {name: unmet(result, signers, artifacts) for name, result in results.items()}
 
     if args.format == "sarif":
         sarif = to_sarif({name: (texts[name], result) for name, result in results.items()})
         print(json.dumps(sarif, indent=2))
+        for name, messages in unexpected.items():
+            for message in messages:
+                print(f"ois validate: {name}: {message}", file=sys.stderr)
     elif args.format == "json":
         out = [
             {
                 "file": name,
                 "conforms": r.conforms,
                 "signers": r.signers,
+                "unmet": unexpected[name],
                 "reports": [x.as_dict() for x in r.reports],
             }
             for name, r in results.items()
@@ -89,8 +119,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{name}: conforms")
             for report in result.reports:
                 print(f"{name}: {report.level} [{report.rule}] {report.path}: {report.message}")
+            for message in unexpected[name]:
+                print(f"{name}: {message}")
 
-    return EXIT_CONFORMS if all(r.conforms for r in results.values()) else EXIT_VIOLATION
+    passed = all(r.conforms for r in results.values()) and not any(unexpected.values())
+    return EXIT_CONFORMS if passed else EXIT_VIOLATION
 
 
 def _signature(signer: dict[str, str]) -> str:
