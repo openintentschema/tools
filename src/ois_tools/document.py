@@ -100,7 +100,7 @@ class Document:
             predicate: Record = document["predicate"]
             # Appendix B covers only the predicate, so the statement's subject is read defensively.
             subject = document.get("subject")
-            subjects = [
+            subjects: list[dict[str, str]] = [
                 s["digest"] if isinstance(s, dict) and isinstance(s.get("digest"), dict) else {}
                 for s in (subject if isinstance(subject, list) else [])
             ]
