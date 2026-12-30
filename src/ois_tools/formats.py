@@ -62,6 +62,8 @@ def cases(report: JUnitReport, now: datetime) -> list[TestCase]:
 def _junit(root: ElementTree.Element, digest: str, fallback: datetime) -> list[TestCase]:
     found = []
     for suite in root.iter():  # Node.js also writes tests outside of a testsuite
+        if suite.find("testcase") is None:
+            continue
         observed_at = _observed_at(suite.get("timestamp"), fallback)
         for case in suite.findall("testcase"):
             classname = case.get("classname", "")

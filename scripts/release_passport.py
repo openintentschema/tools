@@ -55,10 +55,6 @@ class Target:
     files: Mapping[str, str]  # the names and where each is published; the first one is tested
     settings: Mapping[str, Any]  # release-passport.toml
 
-    @property
-    def rehearsal(self) -> bool:
-        return self.environment == "rehearsal"
-
 
 def target(settings: Mapping[str, Any], version: str, workflow_ref: str, run: str) -> Target:
     """A release at the tag of this version, otherwise a rehearsal that says so."""
@@ -170,7 +166,7 @@ def evidence(
 
 def _actor(fields: Mapping[str, Any]) -> Record:
     """A person, an agent or a model. `since` is its createdAt, so that every passport has the
-    same record: two that differ break R10 where passports are read together."""
+    same record of it."""
     since = fields["since"]
     created_at = datetime.fromisoformat(since) if isinstance(since, str) else since
     named = {key: value for key, value in fields.items() if key != "since"}
@@ -189,23 +185,34 @@ def release_build(found: Iterable[Record]) -> Record:
 def maintainers(secret: str) -> dict[str, dict[str, str]]:
     """Who may approve a release, by login: a line with the login of the first maintainer, or with
     a login, a pseudonym and the time from which it is used. No message repeats a line."""
-    found = {}
-    for number, line in enumerate(secret.strip().splitlines(), start=1):
-        match line.split():
-            case []:
-                continue
-            case [login]:
-                found[login.lower()] = {"name": MAINTAINER}
-            case [login, name, since] if PSEUDONYM.fullmatch(name) and TIME.fullmatch(since):
-                found[login.lower()] = {"name": name, "since": since}
-            case _:
-                raise ReleaseError(
-                    f"RELEASE_APPROVER, line {number}: expected a login, `maintainer-` with four "
-                    "hexadecimal digits and a time such as 2027-01-15T00:00:00Z"
-                )
+    found: dict[str, dict[str, str]] = {}
+    for number, line in enumerate(secret.splitlines(), start=1):
+        if not line.strip():
+            continue
+        login, *rest = line.lower().split()
+        person = {"name": MAINTAINER} if not rest else _pseudonym(rest)
+        taken = [known["name"] for known in found.values()]
+        if person is None or login in found or person["name"] in taken:
+            raise ReleaseError(
+                f"RELEASE_APPROVER, line {number}: expected a login, `maintainer-` with four "
+                "hexadecimal digits and a past time such as 2026-12-31T00:00:00Z, each login and "
+                f"pseudonym once; a login alone stands for {MAINTAINER}"
+            )
+        found[login] = person
     if not found:
         raise ReleaseError("RELEASE_APPROVER is not set, so no approval can be recognised")
     return found
+
+
+def _pseudonym(fields: list[str]) -> dict[str, str] | None:
+    match fields:
+        case [name, since] if PSEUDONYM.fullmatch(name) and TIME.fullmatch(since.upper()):
+            try:
+                past = datetime.fromisoformat(since.upper()) <= datetime.now(UTC)
+            except ValueError:  # no such day
+                return None
+            return {"name": name, "since": since.upper()} if past else None
+    return None
 
 
 def approval(
@@ -368,7 +375,9 @@ def _criteria(intents: Iterable[Record]) -> list[tuple[str, Record]]:
 
 
 def _row(cells: Iterable[str]) -> str:
-    return f"| {' | '.join(' '.join(cell.split()).replace('|', chr(92) + '|') for cell in cells)} |"
+    """A row of a Markdown table: one line, without columns or HTML of its own."""
+    safe = (" ".join(cell.split()).replace("|", "\\|").replace("<", "&lt;") for cell in cells)
+    return f"| {' | '.join(safe)} |"
 
 
 def conformance_tests(command: Sequence[str], dist: Path, report: Path) -> bool:

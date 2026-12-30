@@ -278,7 +278,8 @@ def test_the_npm_package_is_recorded_with_the_same_intent(repo: Path, tmp_path: 
 def test_a_rehearsal_expects_the_files_of_the_plain_version(repo: Path, tmp_path: Path) -> None:
     (tmp_path / "ois-tools-0.6.1.tgz").write_bytes(b"package")
     goal = target(NPM, "0.6.1", NPM_TAG.replace("tags/v0.6.1", "heads/main"), RUN)
-    assert goal.rehearsal and evidence(repo, tmp_path, goal, suite())[1]
+    assert goal.environment == "rehearsal"
+    assert evidence(repo, tmp_path, goal, suite())[1]
 
 
 # --- the command `evidence` -------------------------------------------------------------------
@@ -378,7 +379,7 @@ GRANTED: dict[str, Any] = {
     "decidedAt": "2026-12-30T16:06:55Z",
     "decidedBy": {"name": "maintainer-7d31"},
 }
-SECOND = {"name": "maintainer-2c9a", "since": "2027-01-15T00:00:00Z"}
+SECOND = {"name": "maintainer-2c9a", "since": "2026-12-30T12:00:00Z"}
 
 
 def test_the_approval_of_the_expected_person_counts_with_the_start_of_the_job() -> None:
@@ -405,23 +406,42 @@ def test_without_that_approval_there_is_none(approvals: list[Any]) -> None:
 
 @pytest.mark.parametrize("login", ["someone", "Second"])
 def test_each_line_of_the_secret_is_a_maintainer(login: str) -> None:
-    secret = "someone\nsecond maintainer-2c9a 2027-01-15T00:00:00Z\n"
+    secret = "someone\nsecond maintainer-2c9a 2026-12-30T12:00:00Z\n"
     found = approval([reviewed(login)], JOBS, job="Publish", environment="pypi", approver=secret)
     assert found["decidedBy"] == (SECOND if login == "Second" else GRANTED["decidedBy"])
 
 
 @pytest.mark.parametrize(
-    "line",
+    "secret",
     [
         "someone maintainer-2c9a",
-        "someone Some.One 2027-01-15T00:00:00Z",
+        "someone Some.One 2026-12-30T12:00:00Z",
         "someone maintainer-2c9a soon",
+        "someone maintainer-2c9a 2026-02-30T25:61:00Z",
+        "someone maintainer-2c9a 2072-01-01T00:00:00Z",
+        "someone\nsomebody-else",
+        "someone\nsomebody-else maintainer-7d31 2026-12-30T12:00:00Z",
+        "someone maintainer-2c9a 2026-12-30T12:00:00Z\nother maintainer-2c9a 2026-12-30T12:00:00Z",
+        "someone\nSomeone maintainer-2c9a 2026-12-30T12:00:00Z",
+    ],
+    ids=[
+        "no time",
+        "a name",
+        "no date",
+        "no such day",
+        "future",
+        "two logins alone",
+        "the first pseudonym again",
+        "one pseudonym twice",
+        "one login twice",
     ],
 )
-def test_a_line_that_cannot_be_read_is_refused_without_repeating_it(line: str) -> None:
-    with pytest.raises(ReleaseError, match="RELEASE_APPROVER") as error:
-        approval([reviewed()], JOBS, job="Publish", environment="pypi", approver=line)
-    assert "some" not in str(error.value).lower()
+def test_a_wrong_line_is_refused_without_repeating_it(secret: str) -> None:
+    last = len(secret.splitlines())
+    with pytest.raises(ReleaseError, match=f"RELEASE_APPROVER, line {last}:") as error:
+        approval([reviewed()], JOBS, job="Publish", environment="pypi", approver=secret)
+    message = str(error.value).lower()
+    assert "some" not in message and "2c9a" not in message and "2072" not in message
 
 
 def test_an_unknown_approver_is_refused() -> None:
@@ -624,7 +644,10 @@ def test_a_title_cannot_break_the_table(statement: dict[str, Any]) -> None:
     odd = json.loads(json.dumps(statement))
     [intent] = [r for r in odd["predicate"]["records"] if r["type"] == "intent"]
     intent["title"] = "a | b\nc"
-    assert "a \\| b c" in summary(odd)
+    intent["criteria"][0]["statement"] = "no </details> here"
+    text = summary(odd)
+    assert "a \\| b c" in text
+    assert "no &lt;/details> here" in text and text.count("</details>") == 1
 
 
 def test_the_command_writes_the_summary(job: Path, statement: dict[str, Any]) -> None:

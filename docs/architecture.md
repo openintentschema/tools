@@ -488,8 +488,8 @@ the passport states is true, also what looks modest.
   record; the release text links the history, which names them.
 - **Actors need no file.** The script makes the records of the agent, of its models and of a
   maintainer who approves from `release-passport.toml` and the secret `RELEASE_APPROVER`. Their
-  `createdAt` comes from there too, so that the record is the same in every passport: two that
-  differ would break R10 where passports are read together. `.ois/actors/` holds those the intent
+  `createdAt` comes from there too, so that the record of an actor is the same in every passport,
+  as R10 asks of records read together. `.ois/actors/` holds those the intent
   and its approval name.
 - **One script for both packages.** `release-passport.toml` holds what differs: name, namespace,
   environment, the files with their place of publication, the command that tests them and the

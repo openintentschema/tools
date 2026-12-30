@@ -97,8 +97,8 @@ fix.
    enter themselves (AGENTS.md); the script makes the records. Use the same lines in `tools-js`.
    A known defect of the validator is recorded with `ois record finding` while it is open.
 3. Merge to `main` and wait for CI.
-4. Rehearse if the release jobs, `scripts/release_passport.py`, `release-passport.toml` or `.ois/`
-   changed: *Actions →
+4. Rehearse if the release jobs, `scripts/release_passport.py`, `release-passport.toml`, `.ois/` or
+   the secret `RELEASE_APPROVER` changed: *Actions →
    Publish to PyPI and the container registry → Run workflow* on `main`, then approve
    `rehearsal`. It ends with `check` and publishes no package and no release; the signature is
    entered in the public transparency log all the same.
@@ -136,11 +136,12 @@ and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For tha
 A new maintainer needs no file and no commit: add the person as required reviewer of the
 environments and to the secret `RELEASE_APPROVER`, one line per person with the login, a pseudonym
 of `maintainer-` and four random hexadecimal digits, and the current time. The pipeline makes the
-record. A login alone stands for `maintainer-7d31`.
+record. A login alone stands for `maintainer-7d31`. A mistake in the secret shows only after the
+package is published and costs that version its passport, so rehearse after a change.
 
 ```
 <login of the first maintainer>
-<login> maintainer-2c9a 2027-01-15T00:00:00Z
+<login> maintainer-2c9a 2026-12-31T00:00:00Z
 ```
 
 Set once, on GitHub in *Settings*: the secret `RELEASE_APPROVER` with the login of the maintainer
