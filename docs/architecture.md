@@ -481,17 +481,17 @@ the passport states is true, also what looks modest.
   a rule has no criterion.
 - **Coverage 0.** The same agent wrote code and tests, so evidence says `derivedFrom: unknown`.
   Claiming `intent` would pass: R5 compares the producer of a test with that of its subject, here
-  the pipeline that built the wheel, and does not look at the code the build was made from. That is
-  a gap in the rule and not used.
+  the pipeline that built the wheel, and does not look at the code the build was made from. That
+  is a gap in the rule and not used.
 - **Producer.** `producedBy` names one version of the agent, but several took part. The `code` and
   `test` artifacts say so in the extension `io.openintentschema.tools`; the values are in
   `[tool.release-passport]` of `pyproject.toml`.
-- **What is released** is `SHA256SUMS`, a build with wheel and sdist as inputs, so that one release
-  decision covers both files (R16). They are the subjects of the statement.
+- **What is released** is `SHA256SUMS`, a build with wheel and sdist as inputs, so that one
+  release decision covers both files (R16). They are the subjects of the statement.
 - **Who decides.** The maintainer, by approving the environment `pypi`; the pipeline records it.
   Without an approval by the expected person there is no passport. What GitHub reports when an
-  administrator bypasses the review is not known, so the environments do not allow it. The records name a pseudonym, and `approval` passes on the outcome and the
-  time but no login.
+  administrator bypasses the review is not known, so the environments do not allow it. The records
+  name a pseudonym, and `approval` passes on the outcome and the time but no login.
 - **When.** GitHub does not say when an approval was given. `decidedAt` is the start of the
   approved job, and the rationale of the decision says so.
 - **Read once.** GitHub returns no approvals once a run has a second attempt. `approval` is
@@ -501,12 +501,12 @@ the passport states is true, also what looks modest.
   code can only read. The one exception is `image`, which builds the `Dockerfile`.
 - **PyPI does not depend on the passport.** It needs the conformance tests to have passed against
   the wheel, because a failure shows a defect of the validator. An error while recording does not
-  stop it; the tests then run all the same. Later jobs state their
-  conditions with `!cancelled()`, because GitHub otherwise skips a job when any before it failed.
+  stop it; the tests then run all the same. Later jobs state their conditions with `!cancelled()`,
+  because GitHub otherwise skips a job when any before it failed.
 - **Checked before it is published.** `check` verifies the signed file as the README describes and
   compares it with what `passport` built. A GitHub release is immutable once published, so it is
   drafted first.
 - **Rehearsal.** Started by hand, the workflow runs up to `check` with the environment `rehearsal`
-  in place of `pypi`. A re-run uses the workflow of its tag, so a mistake found only at the release
-  would leave that version without a passport. A rehearsal cannot pass for a release: version,
-  location and signer differ, and a run started by hand at a tag gets no passport.
+  in place of `pypi`. A re-run uses the workflow of its tag, so a mistake found only at the
+  release would leave that version without a passport. A rehearsal cannot pass for a release:
+  version, location and signer differ, and a run started by hand at a tag gets no passport.
