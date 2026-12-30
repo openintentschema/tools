@@ -36,6 +36,7 @@ MAINTAINER = "maintainer-7d31"  # whom a login alone in RELEASE_APPROVER stands 
 ISSUER = "https://token.actions.githubusercontent.com"
 EXTENSION = "io.openintentschema.tools"
 PSEUDONYM = re.compile("maintainer-[0-9a-f]{4}")
+CONTRIBUTOR = re.compile("[a-z]+-[0-9a-f]{4}")
 TIME = re.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
@@ -88,6 +89,8 @@ def evidence(
     producer = _actor(settings["producer"])
     models = [_actor({"kind": "model", **model}) for model in settings["models"]]
     committed = collect([*(load(path) for path in files([COMMITTED])), producer, *models])
+    contributors = _contributors(settings.get("contributors", []), committed)
+    committed = collect([*committed, *contributors])
     built = datetime.now(UTC)
     workflow = records.actor(
         kind="tool",
@@ -121,6 +124,9 @@ def evidence(
         )
 
     code = written(records.commit_source(repo), "code", built)
+    if contributors:  # producedBy has room for one actor
+        named = [records.reference(person) for person in contributors]
+        code["extensions"][EXTENSION]["contributors"] = named
     if {path.name for path in _files(dist)} != goal.files.keys():
         raise ReleaseError(f"expected {' and '.join(goal.files)} in {dist}")
     parts = [
@@ -171,6 +177,21 @@ def _actor(fields: Mapping[str, Any]) -> Record:
     created_at = datetime.fromisoformat(since) if isinstance(since, str) else since
     named = {key: value for key, value in fields.items() if key != "since"}
     return records.actor(**named, created_at=created_at, namespace=ACTORS)
+
+
+def _contributors(people: Iterable[Mapping[str, Any]], committed: list[Record]) -> list[Record]:
+    """The records of the people who want to be named; one recorded already needs no `since`."""
+    known = {record["id"]: record for record in committed}
+    found = []
+    for number, person in enumerate(people, start=1):
+        record = known.get(f"{ACTORS}/actors/{person['name']}")
+        if not CONTRIBUTOR.fullmatch(person["name"]) or not (record or "since" in person):
+            raise ReleaseError(
+                f"contributors, entry {number}: expected a pseudonym such as dev-4b1e as `name` "
+                "and the time it was first named as `since`"
+            )
+        found.append(record or _actor({"kind": "human", **person}))
+    return found
 
 
 def release_build(found: Iterable[Record]) -> Record:
@@ -304,8 +325,11 @@ def summary(statement: Record) -> str:
 
     def add(what: str, record: Record, who: str, when: str | None) -> None:
         models = ", ".join(name(model) for model in record.get("models", []))
+        extension = record.get("extensions", {}).get(EXTENSION, {})
+        others = ", ".join(name(person) for person in extension.get("contributors", []))
         at = record[when][:16].replace("T", " ") if when else ""
-        rows.append((what, name(record[who]) + (f" ({models})" if models else ""), at))
+        actor = name(record[who]) + (f" ({models})" if models else "")
+        rows.append((what, actor + (f", with {others}" if others else ""), at))
 
     for intent in intents:
         what = f"{intent['title']}, version {intent['version']}, {len(intent['criteria'])} criteria"

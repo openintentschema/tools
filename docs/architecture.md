@@ -485,7 +485,10 @@ the passport states is true, also what looks modest.
   is a gap in the rule and not used.
 - **Producer.** `producedBy` names one version of the agent, but several took part. The `code` and
   `test` artifacts say so in the extension `io.openintentschema.tools`. People who commit get no
-  record; the release text links the history, which names them.
+  record by themselves; the release text links the history, which names them. Who wants to be named
+  is listed as `contributors` in the same extension of the `code` artifact, because `producedBy`
+  has room for one actor. The script accepts only pseudonyms: a signed passport cannot be changed,
+  so a name in it could never be withdrawn.
 - **Actors need no file.** The script makes the records of the agent, of its models and of a
   maintainer who approves from `release-passport.toml` and the secret `RELEASE_APPROVER`. Their
   `createdAt` comes from there too, so that the record of an actor is the same in every passport,

@@ -206,6 +206,39 @@ def test_a_new_agent_version_needs_no_file(repo: Path, dist: Path) -> None:
     assert made[0] == made[1] and made[0][0]["createdAt"] == "2027-01-15T00:00:00Z"
 
 
+DEV = {"name": "dev-4b1e", "since": datetime(2026, 12, 30, 22, tzinfo=UTC)}
+
+
+def test_people_who_want_to_be_named_are_contributors_of_the_code(repo: Path, dist: Path) -> None:
+    people = [DEV, {"name": "maintainer-7d31"}]  # the second one is recorded in .ois/
+    goal = target({**SETTINGS, "contributors": people}, "0.19.1", TAG, RUN)
+    bundle, _ = evidence(repo, dist, goal, suite())
+    assert validate(bundle).reports == []
+    named = [f"{TOOLS}/actors/dev-4b1e", f"{TOOLS}/actors/maintainer-7d31"]
+    [code], [test] = of(bundle, "artifact", "code"), of(bundle, "artifact", "test")
+    assert code["extensions"]["io.openintentschema.tools"]["contributors"] == named
+    assert "contributors" not in test["extensions"]["io.openintentschema.tools"]
+    [dev] = [r for r in of(bundle, "actor", "human") if r["name"] == "dev-4b1e"]
+    assert dev["createdAt"] == "2026-12-30T22:00:00Z"
+    text = summary(passport(bundle, checksums(dist), GRANTED, goal))
+    [who] = [who for what, who, _ in rows(text) if what.startswith("Code written")]
+    assert who.startswith("Claude Code ") and who.endswith(", with dev-4b1e, maintainer-7d31")
+
+
+@pytest.mark.parametrize(
+    "person",
+    [{"name": "Some One"}, {"name": "someone@example.com"}, {"name": "dev-4b1e"}],
+    ids=["a name", "an address", "no time"],
+)
+def test_a_contributor_is_a_pseudonym_with_a_time(
+    repo: Path, dist: Path, person: dict[str, str]
+) -> None:
+    goal = target({**SETTINGS, "contributors": [person]}, "0.19.1", TAG, RUN)
+    with pytest.raises(ReleaseError, match="contributors") as error:
+        evidence(repo, dist, goal, suite())
+    assert "some" not in str(error.value).lower()
+
+
 def test_a_rehearsal_cannot_pass_for_a_release(repo: Path, dist: Path) -> None:
     bundle, _ = evidence(repo, dist, REHEARSAL, suite())
     locations = {r["location"] for r in of(bundle, "artifact", "build")}

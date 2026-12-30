@@ -95,6 +95,7 @@ fix.
 2. Say who wrote what: `release-passport.toml` names the version of the agent that made the latest
    change and every model that took part, each with `since`, the time it was first named. Agents
    enter themselves (AGENTS.md); the script makes the records. Use the same lines in `tools-js`.
+   People who wrote code and want to be named add `[[contributors]]` with a pseudonym and `since`.
    A known defect of the validator is recorded with `ois record finding` while it is open.
 3. Merge to `main` and wait for CI.
 4. Rehearse if the release jobs, `scripts/release_passport.py`, `release-passport.toml`, `.ois/` or
