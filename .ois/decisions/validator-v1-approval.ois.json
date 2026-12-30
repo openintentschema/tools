@@ -1,0 +1,14 @@
+{
+  "ois": "0.3",
+  "type": "decision",
+  "id": "https://openintentschema.io/records/tools/decisions/validator-v1-approval",
+  "createdAt": "2026-12-30T19:04:55Z",
+  "gate": "intent-approval",
+  "subject": "https://openintentschema.io/records/tools/intents/validator@1",
+  "subjectDigest": {
+    "sha256": "03a63c56b07e728af020a1838a00292304dd36594a5f91b661d7b909c46e4857"
+  },
+  "outcome": "approved",
+  "decidedBy": "https://openintentschema.io/records/tools/actors/maintainer-7d31",
+  "decidedAt": "2026-12-30T19:04:55Z"
+}

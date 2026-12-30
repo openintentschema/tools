@@ -51,6 +51,14 @@ dev = [
 requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
+[tool.release-passport]  # who wrote code and tests, as the release passport states it
+producer = "https://openintentschema.io/records/tools/actors/claude-code@2.1.358"
+models = [
+    "https://openintentschema.io/records/tools/actors/claude-fable@5.2",
+    "https://openintentschema.io/records/tools/actors/claude-opus@5.6",
+]
+authorship = "Written from 2026-10-28 on by several versions of this agent; producedBy names the version of the latest change, models every model that took part."
+
 [tool.ruff]
 line-length = 100
 

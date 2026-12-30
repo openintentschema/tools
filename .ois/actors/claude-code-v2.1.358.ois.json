@@ -1,0 +1,10 @@
+{
+  "ois": "0.3",
+  "type": "actor",
+  "id": "https://openintentschema.io/records/tools/actors/claude-code",
+  "createdAt": "2026-12-30T17:29:25Z",
+  "kind": "agent",
+  "name": "Claude Code",
+  "version": "2.1.358",
+  "operator": "openintentschema"
+}
