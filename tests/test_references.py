@@ -47,3 +47,27 @@ def test_r10_is_a_violation() -> None:
         if r.rule == "R10"
     ]
     assert report.level is Level.VIOLATION
+
+
+def test_a_restated_criterion_is_a_reference() -> None:
+    bundle = load("valid/restated-context.json")
+    index, intent = next(
+        (i, r)
+        for i, r in enumerate(bundle["records"])
+        if r["type"] == "intent" and r["version"] == 2
+    )
+    intent["criteria"][1]["restates"] = "https://ois.acme.example/intents/INT-999@1#AC-2"
+    assert [path for path, _ in r10(bundle)] == [f"$.records[{index}].criteria[1].restates"]
+
+
+def test_the_subject_of_a_measurement_is_a_reference() -> None:
+    bundle = load("valid/bundle.json")
+    missing = {"name": "x", "value": 1, "subject": "https://ois.acme.example/artifacts/ART-999"}
+    expected = []
+    for index, record in enumerate(bundle["records"]):
+        name = {"evidence": "measures", "decision": "assessments"}.get(record["type"])
+        if name is not None:
+            record[name] = [{"name": "y", "value": 1}, missing]
+            expected.append(f"$.records[{index}].{name}[1].subject")
+    assert len(expected) >= 2
+    assert [path for path, _ in r10(bundle)] == expected

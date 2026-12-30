@@ -55,19 +55,20 @@ def open_sigstore_bundle(bundle: dict[str, Any], roots: Iterable[Any]) -> Opened
     payload, _, reports = read_payload(envelope, "$.dsseEnvelope")
     if payload is None:
         return Opened(None, reports=reports)
+    signed = bool(envelope.get("signatures"))
     roots = list(roots)
     if not roots:
         message = "no trusted root given (--trusted-root), so the signature cannot be checked"
         reports.append(Report(Level.WARNING, "signature", message, "$.verificationMaterial"))
-        return Opened(payload, Signers(), reports)
+        return Opened(payload, Signers(), reports, signed)
     try:
         identity = _verify(bundle, roots)
     except SigningError as error:
         reports.append(_violation(str(error), "$.verificationMaterial"))
-        return Opened(payload, Signers(), reports)
+        return Opened(payload, Signers(), reports, signed)
     unsigned = any(r.level == Level.VIOLATION for r in reports)
     signers = Signers() if unsigned else Signers(identities=frozenset({identity}))
-    return Opened(payload, signers, reports)
+    return Opened(payload, signers, reports, signed)
 
 
 class _Recorder:

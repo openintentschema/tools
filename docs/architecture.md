@@ -33,16 +33,17 @@ input JSON ──► schema.check ──► conforms? ──no──► reports 
                                     │
                     ┌───────────────┴───────────────┐
                     ▼                               ▼
-             RECORD_RULES (R17)          CONTAINER_RULES (R1–R5, R8–R19)
+             RECORD_RULES (R17)          CONTAINER_RULES (R1–R5, R8–R20)
              any input                   bundles and passports only
+                    │                    declared.check (R21), passports only
                     └───────────────┬───────────────┘
                                     ▼
                          Result(reports: list[Report])
 ```
 
 `validate()` in `validator.py` opens an envelope first (see Signatures), then runs the schema.
-The integrity rules and the profiles run only on input that passed it, so they can rely on its
-structure.
+The integrity rules, the check of declared coverage and the profiles run only on input that passed
+it, so they can rely on its structure.
 
 ## Modules
 
@@ -53,12 +54,12 @@ structure.
 | `document.py` | `Document`: the records of the input with their JSONPaths, reference resolution, every Ref-typed field. |
 | `rules.py` | One function per integrity rule, in rule order, registered in `RECORD_RULES` or `CONTAINER_RULES`. |
 | `digests.py` | Criterion and intent `sha256` over RFC 8785 (JCS), the normal form of a statement, digest-set equality. |
-| `validator.py` | `validate()`: signatures, schema, then rules and profiles. |
+| `validator.py` | `validate()`: signatures, schema, then rules, declared coverage and profiles. |
 | `cli.py` | `ois`: the entry point; passes the arguments after the command name to that command's `main`. |
 | `validate_cli.py` | `ois validate`: exit 0 conforms, 1 violation (also a file that is not JSON, rule `json`), 2 unreadable file. |
 | `sarif.py` | SARIF 2.1.0 output of `ois validate`. |
 | `cucumber.py`, `cucumber_cli.py` | Gherkin scenarios as criteria (`ois intent from-gherkin`) and Cucumber runs as evidence (`ois cucumber`). |
-| `profiles.py` | Known profiles (`regulated/v0.2`, `autonomy/v0.1`) and their rules, applied when listed or asked for. |
+| `profiles.py` | Known profiles (`regulated/v0.3`, `autonomy/v0.2`) and their rules, applied when listed or asked for. |
 | `keyless.py` | Sigstore bundles: offline verification against trusted roots, certificate identity. |
 | `trust_cli.py` | `ois trust update`: a Sigstore trusted root through TUF, the only command with network access. |
 | `signing.py`, `sign_cli.py`, `key_cli.py` | DSSE envelopes: keys and key ids, signing, verification under trusted keys; `ois sign`, `ois key`. |
@@ -69,8 +70,9 @@ structure.
 | `intents.py`, `intent_cli.py` | `ois intent`: seal, approve, next version, compare. |
 | `passports.py`, `passport_cli.py` | `ois passport build`: collect records, assemble and validate a passport. |
 | `coverage.py`, `coverage_cli.py` | Intent coverage by the reference method of Appendix D and its variants; `ois coverage`. |
+| `declared.py` | R21: the coverage a passport declares under the method, compared with the computed one; used by `validate()` and `ois coverage`. |
 | `records.py`, `record_cli.py` | `ois record`: artifacts, actors, evidence, decisions, findings, finding chains and bundles. |
-| `schemas/ois-0.2.schema.json` | Copy of Appendix B, shipped in the package. |
+| `schemas/ois-0.3.schema.json` | Copy of Appendix B, shipped in the package. |
 
 ## Design decisions
 
@@ -109,8 +111,9 @@ by the recorder.
 draft 5 of the specification.
 
 **One version.** The tools check the specification version they were built for (`OIS_VERSION`,
-0.2 since draft 6) and reject records of another: section 7 counts each minor version of 0.x as
-its own major version. Records of v0.1 are checked with `ois-tools` up to 0.16.
+0.3 since draft 7) and reject records of another: section 7 counts each minor version of 0.x as
+its own major version. Records of v0.2 are checked with `ois-tools` 0.17 and 0.18, those of v0.1
+with `ois-tools` up to 0.16.
 
 **Rules of draft 6.**
 
@@ -129,6 +132,24 @@ its own major version. Records of v0.1 are checked with `ois-tools` up to 0.16.
   reported as info.
 - **R19** asks an artifact produced by an agent and a decision made by one for `models`, and
   every `models` entry to resolve to an actor of kind `model`.
+
+**Rules of draft 7.**
+
+- **R18** also looks for a `delegation-revocation` of the delegation a decision names. Moments are
+  compared, not texts, and a withdrawal at the moment of the decision counts.
+- **R20 and carry-over.** `rules.carries_over` walks the versions of an intent that the document
+  holds, from the earlier one forward, and collects those the criterion has reached: by a digest
+  equal to one already reached, or by a `restates` that meets R20 and names a version already
+  reached. R4 and coverage both use it. A draft states no criterion digests, so they are computed
+  where they are missing. A `restates` that skips the version evidence is for does not vouch for
+  that version.
+- **R16 and the release subject.** `released_build` returns the build of the latest release
+  decision that satisfies R16, since a passport may carry several. `passports.build` refuses to
+  declare coverage for a build that is not that one.
+- **R21** lives in `declared.py`, since `coverage.py` builds on `rules.py`. A fault of an entry (an
+  unknown name or subject) is reported before the question whether its value can be checked.
+  `Opened.verified` says whether every signature of the envelope holds, which attested coverage
+  needs. The validator reads one document, so external `bundles` are never at hand.
 
 ## No network access
 
@@ -302,10 +323,10 @@ once signed (`BEFORE_SIGNING`, P3) are left out where a document is checked befo
 `passports.build` and `ois sign`. `Document.enveloped` tells whether the input came in a signed
 envelope; whether the signature verifies is the `signature` rule's concern.
 
-`autonomy/v0.1` took over the autonomy level that the core schema carried up to draft 5: rule A1
+`autonomy/v0.2` holds the autonomy level that the core schema carried up to draft 5: rule A1
 asks an agent for a level in the extension `io.openintentschema.autonomy`. It applies to the
 agents that list the profile, and to every agent when the verifier names it. P2 of
-`regulated/v0.2` is not met by a decision an agent made under a delegation.
+`regulated/v0.3` is not met by a decision an agent made under a delegation.
 
 ## Keyless signatures
 
@@ -329,21 +350,22 @@ agents that list the profile, and to every agent when the verifier names it. P2 
 
 ## Intent coverage
 
-`coverage.py` implements the reference method of Appendix D, which is informative: no rule and no
-fixture requires it, and `ois validate` does not report on declared coverage. `ois coverage`
-compares instead.
+`coverage.py` implements the reference method of Appendix D, which is normative for whoever names
+its URI. `ois validate` compares the values a passport declares with it (R21); `ois coverage`
+shows how they come about. The manifest of the fixtures gives the values of every passport, and
+`tests/test_fixtures.py` compares them.
 
 - **One function per condition.** For each criterion in scope, every evidence record for the same
   intent and key is either counted or given the first condition it fails, in the order of
   Appendix D. That reason is what `ois coverage` prints, so a missing figure can be traced.
 - **Stale evidence** is read as R4 reads context: evidence for an earlier version counts if that
-  version is among the records and its criterion with the same key has the same digest
-  (section 6.3). Evidence for a later version never counts.
+  version is among the records and its criterion carries over (`rules.carries_over`, section 6.3).
+  Evidence for a later version never counts.
 - **Several intents.** Appendix D defines coverage for one intent version; a passport lists
   several. The criteria in scope of all listed intents are counted together, as Appendix D says
   since draft 5.
 - **The release subject** of a passport is the build of its approved or passed release decision
-  whose digest matches the statement subject, as R16 finds it.
+  that covers the statement's subjects, as R16 finds it; of several, the one decided last.
 - **Attested** uses `rules.self_declared`, the reason R12 reports, with the key ids that signed
   the passport under trusted keys.
 - **A minimum is the pipeline's policy.** `--min` compares the rounded values with a share the
@@ -353,7 +375,8 @@ compares instead.
 - **Per intent.** `Coverage.per_intent` applies Appendix D to each listed intent version on its
   own. With `--per-intent` the minimum is checked for each intent and not again for all criteria
   together: each of the four values is a ratio of sums over the intents, so it lies between
-  their lowest and highest value.
+  their lowest and highest value. `ois passport build --per-intent` declares these values with the
+  intent as `subject`.
 - **Diverse** follows the text literally: when the test and the subject both list `models`, they
   count if no model of one shares `operator` and `name` with a model of the other, also where a
   human produced one with a model; otherwise one of the two must list none and come from a
@@ -361,9 +384,10 @@ compares instead.
 - **Conditions of a target.** Evidence meets a target only with a measure of the same statistic,
   a window at least as long (`window_seconds`) and, on the evidence, the same environment; a
   condition the target does not state is not asked for. The reason printed names all of them.
-- **Values** are rounded to four decimals. A declared value agrees if it is equal at its own
-  precision, two decimals at least (0.33 agrees with 0.3333). JSON does not tell `1.0` from `1`,
-  so a precision below two decimals would let a declared 1.0 agree with a computed 0.6.
+- **Values** are exact fractions and are rounded to four decimals only when written. Agreement is
+  a distance, not a comparison of rounded values: half a unit of the last declared place, so that
+  0.37 and 0.38 both agree with 0.375 whatever way a producer rounds. JSON does not tell `1.0`
+  from `1`, so at least two places count; otherwise a declared 1.0 would agree with 0.6.
 
 ## Recording the other records
 

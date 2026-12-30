@@ -1,5 +1,5 @@
 {
-  "ois": "0.1",
+  "ois": "0.2",
   "type": "finding",
   "id": "https://ois.acme.example/findings/FND-18",
   "createdAt": "2026-10-20T18:30:00Z",

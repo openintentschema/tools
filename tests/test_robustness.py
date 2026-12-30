@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from ois_tools import rules
+from ois_tools import declared, rules
 from ois_tools.document import Document, Signers
 from ois_tools.keyless import is_sigstore_bundle, load_trusted_roots, open_sigstore_bundle
 from ois_tools.signing import is_envelope, open_envelope
@@ -49,4 +49,6 @@ def test_references_to_any_record_never_crash(path: Path) -> None:
         for target in targets:
             mutated = copy.deepcopy(document)
             replace_at(mutated, reference.path, target)
-            list(rules.check(Document.of(mutated, signers=signers)))
+            changed = Document.of(mutated, signers=signers)
+            list(rules.check(changed))
+            list(declared.check(changed))

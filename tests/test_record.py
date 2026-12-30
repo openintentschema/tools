@@ -444,6 +444,56 @@ def test_a_decision_its_delegation_does_not_cover_is_refused() -> None:
         )  # fmt: skip
 
 
+def a_withdrawal(delegation: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    fields: dict[str, Any] = {
+        "gate": "delegation-revocation",
+        "subject": delegation["id"],
+        "decided_by": PO,
+        "decided_at": AT,
+        "records": [an_agent(), a_model(), a_person(), delegation],
+        "namespace": NS,
+        "rationale": "The agent's model is being replaced",
+    }
+    return decision(**(fields | changes))
+
+
+def test_a_delegation_is_withdrawn() -> None:
+    delegation = a_delegation()
+    record = a_withdrawal(delegation)
+    assert (record["gate"], record["outcome"]) == ("delegation-revocation", "rejected")
+    assert record["subject"] == delegation["id"]
+    assert validate(record).conforms
+    with pytest.raises(RecordError, match="rationale"):
+        a_withdrawal(delegation, rationale=None)
+    with pytest.raises(RecordError, match="rests on no delegation"):
+        a_withdrawal(delegation, authority=delegation["id"])
+
+
+def test_only_a_delegation_is_withdrawn() -> None:
+    code = code_artifact()
+    with pytest.raises(RecordError, match="is a decision, not an artifact"):
+        a_withdrawal(code, records=[code])
+    merge = decision(
+        gate="merge", subject=code["id"], outcome="passed", decided_by=QE, decided_at=AT,
+        records=[code], namespace=NS,
+    )  # fmt: skip
+    with pytest.raises(RecordError, match=r"R18.*merge"):
+        a_withdrawal(merge)
+
+
+def test_a_decision_under_a_withdrawn_delegation_is_refused() -> None:
+    code, delegation = code_artifact(), a_delegation()
+    withdrawal = a_withdrawal(delegation, decided_at=datetime(2026, 10, 28, 15, tzinfo=UTC))
+    fields: dict[str, Any] = {
+        "gate": "merge", "subject": code["id"], "outcome": "passed", "decided_by": DEV,
+        "models": [MODEL], "authority": delegation["id"], "namespace": NS,
+        "records": [code, an_agent(), a_model(), a_person(), delegation, withdrawal],
+    }  # fmt: skip
+    assert decision(**fields, decided_at=AT)["authority"] == delegation["id"]
+    with pytest.raises(RecordError, match=r"R18.*withdrawn at 2026-10-28T15:00:00Z"):
+        decision(**fields, decided_at=datetime(2026, 10, 28, 16, tzinfo=UTC))
+
+
 def test_a_release_without_the_digest_is_refused() -> None:
     with pytest.raises(RecordError, match="subject-digest"):
         decision(
@@ -913,7 +963,8 @@ def test_a_passport_from_recorded_records_only(
     assert code == 0, capsys.readouterr().err
     result = validate(json.loads(passport.read_text()))
     assert result.conforms
-    assert {r.rule for r in result.reports} == {"R12"}  # the test's context is self-declared
+    # the test's context is self-declared, and the attested coverage waits for a signature
+    assert {r.rule for r in result.reports} == {"R12", "R21"}
 
     bundle_path = tmp_path / "bundle.json"
     code, _, _ = run(["bundle", str(out), "--namespace", NS, "--output", str(bundle_path)], capsys)

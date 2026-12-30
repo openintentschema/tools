@@ -22,11 +22,11 @@ def rules(document: Any, **options: Any) -> set[tuple[str, str]]:
 
 
 def test_profiles_by_name_or_uri() -> None:
-    assert resolve("regulated/v0.2") == REGULATED
+    assert resolve("regulated/v0.3") == REGULATED
     assert resolve(REGULATED) == REGULATED
-    assert resolve("autonomy/v0.1") == AUTONOMY
+    assert resolve("autonomy/v0.2") == AUTONOMY
     with pytest.raises(ProfileError, match="unknown profile"):
-        resolve("regulated/v0.1")
+        resolve("regulated/v0.2")
     with pytest.raises(ProfileError, match="unknown profile"):
         resolve("banking/v1")
 
@@ -42,7 +42,7 @@ def test_a_profile_can_be_applied_by_the_verifier() -> None:
 
 def test_cli_validate_with_a_profile(capsys: pytest.CaptureFixture[str]) -> None:
     path = str(FIXTURES / "valid" / "passport.json")
-    assert ois(["validate", path, "--profile", "regulated/v0.2"]) == 1
+    assert ois(["validate", path, "--profile", "regulated/v0.3"]) == 1
     assert "[regulated/P3]" in capsys.readouterr().out
     assert ois(["validate", path, "--profile", "banking/v1"]) == 2
 

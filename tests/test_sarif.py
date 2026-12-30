@@ -66,14 +66,14 @@ def test_a_payload_report_points_at_the_payload() -> None:
         text, "$.payload"
     )
     rules = log["runs"][0]["tool"]["driver"]["rules"]
-    assert rules[result["ruleIndex"]]["helpUri"].endswith("/profiles/regulated/v0.2/")
+    assert rules[result["ruleIndex"]]["helpUri"].endswith("/profiles/regulated/v0.3/")
 
 
 def test_rules_of_draft_6_and_of_the_autonomy_profile_are_described() -> None:
     [a1] = sarif_for("invalid/autonomy/A1/agent-without-level.json")["runs"][0]["tool"]["driver"][
         "rules"
     ]
-    assert a1["helpUri"] == "https://openintentschema.io/profiles/autonomy/v0.1/"
+    assert a1["helpUri"] == "https://openintentschema.io/profiles/autonomy/v0.2/"
     assert a1["shortDescription"]["text"] == "Autonomy profile: agents carry their level"
     described = {
         rule["id"]: rule["shortDescription"]["text"]
@@ -84,6 +84,22 @@ def test_rules_of_draft_6_and_of_the_autonomy_profile_are_described() -> None:
         for rule in sarif_for(path)["runs"][0]["tool"]["driver"]["rules"]
     }
     assert (described["R18"], described["R19"]) == ("Delegation", "Models")
+
+
+def test_rules_of_draft_7_are_described() -> None:
+    described = {
+        rule["id"]: (rule["shortDescription"]["text"], rule["helpUri"].rsplit("/", 2)[1])
+        for path in (
+            "invalid/R20/restates-another-key.json",
+            "invalid/R21/declared-coverage-too-high.json",
+        )
+        for rule in sarif_for(path)["runs"][0]["tool"]["driver"]["rules"]
+    }
+    assert described["R20"] == ("Restatement", "relationships-and-integrity-rules")
+    assert described["R21"] == (
+        "Declared coverage",
+        "appendix-d-reference-method-for-intent-coverage",
+    )
 
 
 def test_cli_writes_sarif(capsys: pytest.CaptureFixture[str]) -> None:

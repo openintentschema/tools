@@ -17,6 +17,8 @@ BUILD = f"{NS}/artifacts/ART-305"
 ISSUER = f"{NS}/actors/passport-issuer@1.0"
 QE_LEAD = f"{NS}/actors/qe-2c9d"
 RELEASE_DECISION = f"{NS}/decisions/DEC-81"
+# before the passport is signed, contexts are self-declared and attested coverage is unchecked
+UNSIGNED = {("R12", "warning"), ("R21", "info")}
 AT = datetime(2026, 10, 21, 9, 0, tzinfo=UTC)
 RELEASE = Release(name="customer-portal", version="2026.10.3")
 
@@ -41,7 +43,7 @@ def rules(document: object) -> set[tuple[str, str]]:
 def test_collect_flattens_bundles_and_merges_identical_records() -> None:
     records = fixture_records()
     bundle = {
-        "ois": "0.2",
+        "ois": "0.3",
         "type": "bundle",
         "id": f"{NS}/bundles/B-1",
         "createdAt": "2026-10-20T15:00:00Z",
@@ -120,7 +122,7 @@ def test_build_reproduces_the_conformance_fixture() -> None:
     ]
     assert passport["predicate"]["intents"] == [f"{NS}/intents/INT-142@1"]
     assert passport["predicate"]["issuedAt"] == "2026-10-21T09:00:00Z"
-    assert rules(passport) == {("R12", "warning")}
+    assert rules(passport) == UNSIGNED
 
 
 def test_build_creates_the_release_decision_when_asked() -> None:
@@ -138,7 +140,7 @@ def test_build_creates_the_release_decision_when_asked() -> None:
     assert decision["outcome"] == "approved"
     assert decision["decidedBy"] == QE_LEAD
     assert decision["id"] == f"{NS}/decisions/ART-305-release"
-    assert rules(passport) == {("R12", "warning")}
+    assert rules(passport) == UNSIGNED
 
 
 def test_build_adds_no_second_release_decision() -> None:
@@ -276,7 +278,7 @@ def test_cli_lists_several_subjects(tmp_path: Path) -> None:
 def test_cli_writes_nothing_when_the_passport_breaks_a_rule(tmp_path: Path) -> None:
     source = tmp_path / "records.json"
     bundle = {
-        "ois": "0.2",
+        "ois": "0.3",
         "type": "bundle",
         "id": f"{NS}/bundles/B-1",
         "createdAt": "2026-10-20T15:00:00Z",
@@ -312,3 +314,40 @@ def test_collect_reads_an_authored_draft_intent_without_type() -> None:
     assert next(r for r in collected if r["id"] == intent["id"])["status"] == "approved"
     with pytest.raises(PassportError, match="not an OIS record"):
         collect([{"id": "x"}])
+
+
+# --- coverage in the passport ----------------------------------------------------------------
+
+
+def records_of(name: str) -> list[dict[str, Any]]:
+    statement = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    found: list[dict[str, Any]] = statement["predicate"]["records"]
+    return found
+
+
+def test_build_declares_the_coverage_of_each_intent_when_asked() -> None:
+    passport = build(
+        collect(records_of("passport-coverage-per-intent.json")), release=RELEASE, build=BUILD,
+        issued_by=ISSUER, issued_at=AT, per_intent=True,
+    )  # fmt: skip
+    first, second = passport["predicate"]["intents"]
+    declared = [
+        (a.get("subject"), a["value"])
+        for a in passport["predicate"]["assessments"]
+        if a["name"] == "intentCoverage"
+    ]
+    assert declared == [(None, 0.5), (first, 0.3333), (second, 1.0)]
+    assert {rule for rule, level in rules(passport) if level == "violation"} == set()
+
+
+def test_build_refuses_coverage_for_a_build_that_was_not_released_last() -> None:
+    found = collect(records_of("passport-two-release-decisions.json"))
+    earlier = f"{NS}/artifacts/ART-307"
+    subject = next(r for r in found if r["id"] == earlier)["inputs"][0]
+    options: dict[str, Any] = {
+        "release": RELEASE, "build": earlier, "issued_by": ISSUER, "issued_at": AT,
+        "subjects": [subject],
+    }  # fmt: skip
+    with pytest.raises(PassportError, match=r"latest release decision.*ART-305"):
+        build(found, **options)
+    assert "assessments" not in build(found, **options, assess_coverage=False)["predicate"]

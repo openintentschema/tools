@@ -1,5 +1,5 @@
 {
-  "ois": "0.2",
+  "ois": "0.3",
   "type": "actor",
   "id": "https://ois.acme.example/actors/qe-agent",
   "createdAt": "2026-09-01T08:00:00Z",
@@ -7,7 +7,7 @@
   "name": "QE agent",
   "version": "2.1",
   "profiles": [
-    "https://openintentschema.io/profiles/autonomy/v0.1"
+    "https://openintentschema.io/profiles/autonomy/v0.2"
   ],
   "extensions": {
     "io.openintentschema.autonomy": {

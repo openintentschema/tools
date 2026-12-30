@@ -69,7 +69,7 @@ def r4_derivation(document: Document) -> Iterator[Report]:
     """R4: a test derived from the intent saw the criterion and no code.
 
     Its context includes the criterion, or a version of the intent whose criterion with the same
-    key has the same digest, and no artifact of kind code.
+    key has the same digest or carries over to it, and no artifact of kind code.
     """
     for entry, intent, required, test in _derived_from_intent(document):
         for message in _r4(document, entry.record, intent, required, test):
@@ -108,7 +108,8 @@ def _r4(
     if not any(_covers(document, reference, intent, required) for reference in context):
         yield (
             f"the context of test {test['id']} includes neither {evidence['criterion']} "
-            "nor a version of the intent with the same criterion digest"
+            "nor a version of the intent with the same criterion digest, "
+            "nor an earlier one it carries over from"
         )
 
 
@@ -278,27 +279,33 @@ def r17_digests(document: Document) -> Iterator[Report]:
 def r18_delegation(document: Document) -> Iterator[Report]:
     """R18: a decision that names an authority rests on an approved delegation to its deciding
     actor that grants its gate, subject and models and holds when it is decided. A delegation
-    rests on none, names another actor than its own, and SHOULD be made by a human (info)."""
+    rests on none and names another actor than its own; a withdrawal names a delegation. Both
+    SHOULD be made by a human (info)."""
     for entry in document.of_type("decision"):
         decision = entry.record
         if "authority" in decision:
             for message in _authority(document, decision):
                 yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.authority")
-        if decision["gate"] != "delegation":
+        if decision["gate"] not in ("delegation", "delegation-revocation"):
+            continue
+        if _is_human(document, decision["decidedBy"]) is False:
+            message = f"a {decision['gate']} SHOULD be made by a human, not {decision['decidedBy']}"
+            yield Report(Level.INFO, "R18", message, f"{entry.path}.decidedBy")
+        subject = document.record(decision["subject"])
+        if decision["gate"] == "delegation-revocation":
+            if subject is not None and subject.get("gate") != "delegation":
+                message = f"a delegation-revocation withdraws a delegation, not {_gate(subject)}"
+                yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.subject")
             continue
         if "authority" in decision:
             message = "a delegation rests on no delegation: a delegate cannot pass its authority on"
             yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.authority")
-        subject = document.record(decision["subject"])
         if subject is not None and subject["type"] != "actor":
             message = f"a delegation names an actor, not {_kind(subject)}"
             yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.subject")
         elif _actor_id(decision["subject"]) == _actor_id(decision["decidedBy"]):
             message = f"{decision['decidedBy']} delegates to itself"
             yield Report(Level.VIOLATION, "R18", message, f"{entry.path}.subject")
-        if _is_human(document, decision["decidedBy"]) is False:
-            message = f"a delegation SHOULD be made by a human, not {decision['decidedBy']}"
-            yield Report(Level.INFO, "R18", message, f"{entry.path}.decidedBy")
 
 
 def _authority(document: Document, decision: Record) -> Iterator[str]:
@@ -308,8 +315,7 @@ def _authority(document: Document, decision: Record) -> Iterator[str]:
         return
     name = delegation["id"]
     if delegation["type"] != "decision" or delegation["gate"] != "delegation":
-        gate = f" with gate {delegation['gate']}" if delegation["type"] == "decision" else ""
-        yield f"{name} is no delegation, but {_a(delegation['type'])}{gate}"
+        yield f"{name} is no delegation, but {_gate(delegation)}"
         return
     grants = delegation["grants"]
     if delegation["outcome"] != "approved":
@@ -329,6 +335,17 @@ def _authority(document: Document, decision: Record) -> Iterator[str]:
         yield f"delegation {name} was decided at {delegation['decidedAt']}, after this decision"
     if "validUntil" in grants and _time(grants["validUntil"]) < decided:
         yield f"delegation {name} ended at {grants['validUntil']}, before this decision"
+    for entry in document.of_type("decision"):
+        withdrawal = entry.record
+        if (
+            withdrawal["gate"] == "delegation-revocation"
+            and withdrawal["subject"] == name
+            and _time(withdrawal["decidedAt"]) <= decided
+        ):
+            yield (
+                f"delegation {name} was withdrawn at {withdrawal['decidedAt']} by "
+                f"{withdrawal['id']}, no later than this decision"
+            )
 
 
 def r19_models(document: Document) -> Iterator[Report]:
@@ -356,6 +373,25 @@ def r19_models(document: Document) -> Iterator[Report]:
             yield Report(Level.VIOLATION, "R19", message, entry.path)
 
 
+def r20_restatement(document: Document) -> Iterator[Report]:
+    """R20: `restates` names the criterion with the same key in an earlier version of the same
+    intent, with the same kind and target. Without another digest it says nothing (info)."""
+    for entry in document.of_type("intent"):
+        for index, item in enumerate(entry.record["criteria"]):
+            if "restates" not in item:
+                continue
+            path = f"{entry.path}.criteria[{index}].restates"
+            earlier, problems = _restatement(document, entry.record, item)
+            for message in problems:
+                yield Report(Level.VIOLATION, "R20", message, path)
+            if not problems and earlier is not None and _same_digest(earlier, item):
+                message = (
+                    f"{item['restates']} has the same digest, so the criterion carries over "
+                    "and SHOULD NOT restate it"
+                )
+                yield Report(Level.INFO, "R20", message, path)
+
+
 RECORD_RULES: tuple[Rule, ...] = (r17_digests,)  # also for a single record
 CONTAINER_RULES: tuple[Rule, ...] = (
     r1_approval,
@@ -374,7 +410,8 @@ CONTAINER_RULES: tuple[Rule, ...] = (
     r16_release_decision,
     r18_delegation,
     r19_models,
-)  # bundles and passports only
+    r20_restatement,
+)  # bundles and passports only; R21 is in declared.py
 
 
 def check(document: Document) -> Iterator[Report]:
@@ -387,7 +424,8 @@ def check(document: Document) -> Iterator[Report]:
 
 def released_build(document: Document, subjects: list[dict[str, str]]) -> Record | None:
     """R16: the build of an approved or passed release decision that covers every subject digest,
-    by its own digest or that of an artifact its inputs list."""
+    by its own digest or that of an artifact its inputs list; of several, the one decided last."""
+    found: list[tuple[datetime, Record]] = []
     for entry in document.of_type("decision"):
         decision = entry.record
         if decision["gate"] != "release" or decision["outcome"] not in ("approved", "passed"):
@@ -402,8 +440,8 @@ def released_build(document: Document, subjects: list[dict[str, str]]) -> Record
         if subjects and all(
             any(digests.equal(digest, subject) for digest in released) for subject in subjects
         ):
-            return build
-    return None
+            found.append((_time(decision["decidedAt"]), build))
+    return max(found, key=lambda item: item[0])[1] if found else None
 
 
 def self_declared(artifact: Record, document: Document) -> str | None:
@@ -436,6 +474,71 @@ def criterion(record: Record, key: str) -> Record | None:
     return next((c for c in record["criteria"] if c["key"] == key), None)
 
 
+def _split(reference: str) -> tuple[str, str, str]:
+    """The id, version and criterion key of a reference; empty where it names none."""
+    base, _, rest = reference.partition("@")
+    version, _, key = rest.partition("#")
+    return base, version, key
+
+
+def version_number(version: str) -> int | None:
+    """The version a reference names, or None if it is no number Python reads."""
+    try:
+        return int(version)
+    except ValueError:
+        return None
+
+
+def carries_over(document: Document, intent: str, key: str, earlier: int, later: int) -> bool:
+    """Section 6.3: whether the criterion of an earlier version stands for that of a later one,
+    in any number of steps, each an equal digest or a `restates` that meets R20."""
+    versions: dict[int, Record] = {}
+    for entry in document.of_type("intent"):
+        if entry.record["id"] == intent and earlier <= entry.record["version"] <= later:
+            versions.setdefault(entry.record["version"], entry.record)
+    reached: dict[int, Record] = {}
+    for version in sorted(versions):
+        item = criterion(versions[version], key)
+        if item is None:
+            continue
+        if version == earlier or any(_same_digest(seen, item) for seen in reached.values()):
+            reached[version] = item
+        elif "restates" in item and version_number(_split(item["restates"])[1]) in reached:
+            _, problems = _restatement(document, versions[version], item)
+            if not problems:
+                reached[version] = item
+    return earlier in reached and later in reached
+
+
+def _restatement(
+    document: Document, intent: Record, item: Record
+) -> tuple[Record | None, list[str]]:
+    """The criterion that `item` of `intent` restates, if it resolves, and how that breaks R20."""
+    base, version, key = _split(item["restates"])
+    number, problems = version_number(version), []
+    if base != intent["id"]:
+        problems.append(f"{item['restates']} is a criterion of another intent")
+    elif number is None or number >= intent["version"]:
+        problems.append(f"{item['restates']} is not in an earlier version")
+    if key != item["key"]:
+        problems.append(f"{item['restates']} has another key than {item['key']!r}")
+    earlier = document.record(f"{base}@{version}")
+    restated = criterion(earlier, key) if earlier is not None else None
+    if restated is not None:
+        problems += [
+            f"{item['restates']} has another {name}, so this criterion changes more than wording"
+            for name in ("kind", "target")
+            if restated.get(name) != item.get(name)
+        ]
+    return restated, problems
+
+
+def _same_digest(a: Record, b: Record) -> bool:
+    """Whether two criteria have the same digest, computed where a draft states none."""
+    first, second = (c.get("digest") or {"sha256": digests.criterion_sha256(c)} for c in (a, b))
+    return digests.equal(first, second)
+
+
 def _derived_from_intent(document: Document) -> Iterator[tuple[Entry, Record, Record, Record]]:
     """Evidence with derivedFrom intent, with its intent version, criterion and test artifact,
     where all three resolve."""
@@ -459,15 +562,21 @@ def _derivation(document: Document, evidence: Record) -> tuple[Record, Record, R
 
 def _covers(document: Document, reference: str, intent: Record, required: Record) -> bool:
     """Whether a context entry gives the producer the required criterion (R4)."""
-    base, _, rest = reference.partition("@")
-    version, _, key = rest.partition("#")
+    base, version, key = _split(reference)
     if base != intent["id"] or not version or key not in ("", required["key"]):
         return False
     if version == str(intent["version"]):
         return True
     other = document.record(f"{base}@{version}")
     seen = criterion(other, required["key"]) if other is not None else None
-    return seen is not None and digests.equal(seen.get("digest", {}), required.get("digest", {}))
+    if seen is None:
+        return False
+    number = version_number(version)
+    return _same_digest(seen, required) or (
+        number is not None
+        and number < intent["version"]
+        and carries_over(document, base, required["key"], number, intent["version"])
+    )
 
 
 def _actor_id(reference: str) -> str:
@@ -518,6 +627,11 @@ def _time(timestamp: str) -> datetime:
 
 def _a(noun: str) -> str:
     return f"an {noun}" if noun[0] in "aeiou" else f"a {noun}"
+
+
+def _gate(record: Record) -> str:
+    """`a decision with gate merge`, or `an artifact`."""
+    return _a(record["type"]) + (f" with gate {record['gate']}" if "gate" in record else "")
 
 
 def _kind(record: Record) -> str:

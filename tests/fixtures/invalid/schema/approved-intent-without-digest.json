@@ -1,5 +1,5 @@
 {
-  "ois": "0.2",
+  "ois": "0.3",
   "type": "intent",
   "id": "https://ois.acme.example/intents/INT-142",
   "createdAt": "2026-10-14T09:12:00Z",

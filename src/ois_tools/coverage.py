@@ -6,19 +6,18 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from fractions import Fraction
 from typing import Any
 
-from ois_tools import digests
-from ois_tools.document import NOBODY, Document, Entry, Signers
+from ois_tools.document import NOBODY, Document, Signers
 from ois_tools.keyless import is_sigstore_bundle, open_sigstore_bundle
-from ois_tools.rules import criterion as criterion_of
-from ois_tools.rules import released_build, self_declared
+from ois_tools.rules import carries_over, released_build, self_declared, version_number
 from ois_tools.schema import STATEMENT_TYPE
-from ois_tools.signing import TrustedKey, is_envelope, open_envelope
+from ois_tools.signing import Opened, TrustedKey, is_envelope, open_envelope
 
 Record = dict[str, Any]
 
-METHOD = "https://openintentschema.io/methods/basic-intent-coverage/v0.2"
+METHOD = "https://openintentschema.io/methods/basic-intent-coverage/v0.3"
 NAMES = (
     "intentCoverage",
     "intentCoverageAttested",
@@ -59,20 +58,26 @@ class Criterion:
 class Coverage:
     criteria: tuple[Criterion, ...]
 
-    def measurements(self) -> list[Record]:
-        """intentCoverage and its variants, rounded to four decimals; none without criteria."""
+    def shares(self) -> dict[str, Fraction]:
+        """intentCoverage and its variants; none without criteria."""
         if not self.criteria:
-            return []
+            return {}
         total = sum(c.weight for c in self.criteria)
         fractions = (
             _share(self.criteria, lambda c: bool(c.counted)),
             _share(self.criteria, lambda c: bool(c.attested)),
-            sum(c.weight for c in self.criteria if c.counted) / total,
+            Fraction(sum(c.weight for c in self.criteria if c.counted), total),
             _share(self.criteria, lambda c: bool(c.diverse)),
         )
+        return dict(zip(NAMES, fractions, strict=True))
+
+    def measurements(self, subject: str | None = None) -> list[Record]:
+        """The shares as Measurements, rounded to four decimals; `subject` names the one intent
+        version they are for."""
         return [
-            {"name": name, "value": round(value, 4), "method": METHOD}
-            for name, value in zip(NAMES, fractions, strict=True)
+            {"name": name, "value": float(round(value, 4)), "method": METHOD}
+            | ({"subject": subject} if subject else {})
+            for name, value in self.shares().items()
         ]
 
     def per_intent(self) -> dict[str, "Coverage"]:
@@ -88,29 +93,39 @@ def passport_coverage(
     trusted_keys: Iterable[TrustedKey] = (),
     trusted_roots: Iterable[Any] = (),
 ) -> Coverage:
-    """Coverage of a passport: its intents and scope, for the build its release decision names.
-    A signed passport (DSSE envelope or Sigstore bundle) counts its verified signers for the
-    attested variant (R12)."""
-    signers = Signers()
+    """Coverage of a passport: its intents and scope, for the build its release decision names."""
+    return document_coverage(open_passport(statement, trusted_keys, trusted_roots))
+
+
+def open_passport(
+    statement: Record,
+    trusted_keys: Iterable[TrustedKey] = (),
+    trusted_roots: Iterable[Any] = (),
+) -> Document:
+    """A passport, taken out of its DSSE envelope or Sigstore bundle, with its verified signers:
+    the attested variant counts them (R12)."""
+    opened = Opened(statement)
     if is_envelope(statement):
         opened = open_envelope(statement, trusted_keys)
-        statement, signers = opened.payload, opened.signers
     elif is_sigstore_bundle(statement):
         opened = open_sigstore_bundle(statement, trusted_roots)
-        statement, signers = opened.payload, opened.signers
-    if not isinstance(statement, dict) or statement.get("_type") != STATEMENT_TYPE:
+    if not isinstance(opened.payload, dict) or opened.payload.get("_type") != STATEMENT_TYPE:
         raise CoverageError("not a passport: expected an in-toto Statement")
-    predicate = statement["predicate"]
-    document = _document(predicate["records"])
-    build = released_build(document, Document.of(statement).subjects)
-    if build is None:
+    return Document.of(
+        opened.payload, signers=opened.signers, enveloped=opened.signed, verified=opened.verified
+    )
+
+
+def document_coverage(document: Document) -> Coverage:
+    """Coverage of an opened passport."""
+    release = released_build(document, document.subjects)
+    if document.passport is None or release is None:
         raise CoverageError(
             "no release decision approves a build that covers every subject of the statement (R16)"
         )
-    return coverage(
-        predicate["records"], subject=build["id"], intents=predicate["intents"],
-        scope=predicate.get("scope"), signers=signers,
-    )  # fmt: skip
+    return _coverage(
+        document, release, document.passport["intents"], document.passport.get("scope")
+    )
 
 
 def coverage(
@@ -123,10 +138,16 @@ def coverage(
 ) -> Coverage:
     """Coverage of the listed intent versions for the release subject `subject` (an artifact id).
     `signers` signed the document carrying the records (R12)."""
-    document = _document(list(records), signers)
+    document = Document.of_records(list(records), signers=signers)
     release = document.record(subject)
     if release is None or release["type"] != "artifact":
         raise CoverageError(f"the release subject {subject} is not an artifact among the records")
+    return _coverage(document, release, intents, scope)
+
+
+def _coverage(
+    document: Document, release: Record, intents: list[str], scope: list[str] | None
+) -> Coverage:
     criteria = []
     for listed in intents:
         intent = document.record(listed)
@@ -180,11 +201,10 @@ def _relevance(
         return ""
     if version == str(intent["version"]):
         return None
-    if int(version) > intent["version"]:
+    number = version_number(version)
+    if number is None or number > intent["version"]:
         return f"for the later version {version}"
-    earlier = document.record(f"{base}@{version}")
-    seen = criterion_of(earlier, key) if earlier is not None else None
-    if seen is None or not digests.equal(seen.get("digest", {}), required.get("digest", {})):
+    if not carries_over(document, base, key, number, intent["version"]):
         return f"stale: the criterion changed since version {version}"
     return None
 
@@ -290,13 +310,8 @@ def _by_human(document: Document, artifact: Record) -> bool:
     return producer is not None and producer["type"] == "actor" and producer["kind"] == "human"
 
 
-def _share(criteria: tuple[Criterion, ...], covered: Callable[[Criterion], bool]) -> float:
-    return sum(1 for c in criteria if covered(c)) / len(criteria)
-
-
-def _document(records: list[Record], signers: Signers = NOBODY) -> Document:
-    entries = [Entry(record, f"$.records[{i}]") for i, record in enumerate(records)]
-    return Document(entries, signers=signers)
+def _share(criteria: tuple[Criterion, ...], covered: Callable[[Criterion], bool]) -> Fraction:
+    return Fraction(sum(1 for c in criteria if covered(c)), len(criteria))
 
 
 def _time(timestamp: str) -> datetime:

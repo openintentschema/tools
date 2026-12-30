@@ -45,6 +45,12 @@ class Opened:
     payload: Any
     signers: Signers = NOBODY
     reports: list[Report] = field(default_factory=list)
+    signed: bool = False  # carries a signature, verified or not
+
+    @property
+    def verified(self) -> bool:
+        """Signed, and every signature verified."""
+        return self.signed and not self.reports
 
 
 def is_envelope(document: object) -> bool:
@@ -185,7 +191,8 @@ def open_envelope(envelope: dict[str, Any], trusted: Iterable[TrustedKey]) -> Op
             reports.append(_violation(f"the signature by key {keyid} does not verify", path))
 
     unsigned = any(r.level == Level.VIOLATION for r in reports)
-    return Opened(payload, Signers() if unsigned else Signers(keyids=frozenset(signers)), reports)
+    signed_by = Signers() if unsigned else Signers(keyids=frozenset(signers))
+    return Opened(payload, signed_by, reports, signed=bool(envelope["signatures"]))
 
 
 def _sign(key: PrivateKey, data: bytes) -> bytes:

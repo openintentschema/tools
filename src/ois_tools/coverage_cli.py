@@ -9,14 +9,22 @@ import sys
 from pathlib import Path
 
 from ois_tools.authoring import AuthoringError, files, load
-from ois_tools.coverage import METHOD, NAMES, Coverage, CoverageError, coverage, passport_coverage
+from ois_tools.coverage import (
+    NAMES,
+    Coverage,
+    CoverageError,
+    coverage,
+    document_coverage,
+    open_passport,
+)
+from ois_tools.declared import Declared, compare
 from ois_tools.keyless import is_sigstore_bundle, load_trusted_roots, open_sigstore_bundle
 from ois_tools.passports import PassportError, collect, latest_approved
 from ois_tools.schema import STATEMENT_TYPE
 from ois_tools.signing import SigningError, is_envelope, load_trusted, open_envelope
 
 EXIT_OK = 0
-EXIT_FAILED = 1  # a declared value differs, or a value is below its minimum
+EXIT_FAILED = 1  # declared coverage breaks R21, or a value is below its minimum
 EXIT_USAGE = 2
 
 # measurement, its value (None without criteria in scope), intent (None for all), minimum
@@ -78,14 +86,10 @@ def main(argv: list[str] | None = None) -> int:
             statement = open_sigstore_bundle(single, []).payload
         if isinstance(statement, dict) and statement.get("_type") == STATEMENT_TYPE:
             assert isinstance(single, dict)
-            result = passport_coverage(
+            passport = open_passport(
                 single, load_trusted(args.trusted_key), load_trusted_roots(args.trusted_root)
             )
-            declared = {
-                a["name"]: a["value"]
-                for a in statement["predicate"].get("assessments", [])
-                if a.get("method") == METHOD
-            }
+            result, declared = document_coverage(passport), compare(passport)
         else:
             if args.build is None:
                 raise CoverageError("records need --build: the release subject")
@@ -94,38 +98,49 @@ def main(argv: list[str] | None = None) -> int:
                 records, subject=args.build, intents=args.intents or latest_approved(records),
                 scope=args.scope,
             )  # fmt: skip
-            declared = {}
+            declared = []
     except (OSError, AuthoringError, CoverageError, PassportError, SigningError) as error:
         print(f"ois coverage: {error}", file=sys.stderr)
         return EXIT_USAGE
 
-    differs = [
-        m["name"] for m in result.measurements()
-        if m["name"] in declared and not _agrees(declared[m["name"]], m["value"])
-    ]  # fmt: skip
+    faults = [entry.fault for entry in declared if entry.fault is not None]
     each = result.per_intent() if args.per_intent else {}
     below = _below(result, each, minimums)
     if args.format == "markdown":
-        print(markdown(result, declared, differs, each, below), end="")
+        print(markdown(result, declared, each, below), end="")
     else:
         _show(result)
         for intent, part in each.items():
-            print("  ".join([intent, *(f"{m['name']} {m['value']}" for m in part.measurements())]))
-        for measurement in result.measurements():
-            name, value = measurement["name"], measurement["value"]
-            print(f"{name} {value}" + (f" (declared {declared[name]})" if name in declared else ""))
-    for name in differs:
-        computed = next(m["value"] for m in result.measurements() if m["name"] == name)
-        print(
-            f"ois coverage: declared {name} {declared[name]}, computed {computed}", file=sys.stderr
-        )
+            print("  ".join([intent, *_values(part, declared, intent)]))
+        for line in _values(result, declared):
+            print(line)
+    for fault in faults:
+        print(f"ois coverage: {fault}", file=sys.stderr)
     for name, value, of, minimum in below:
         if value is None:
             found = f"no criteria in scope, so {name} is"
         else:
             found = f"{name} {value}" + (f" of {of}" if of else "") + " is"
         print(f"ois coverage: {found} below the minimum {minimum}", file=sys.stderr)
-    return EXIT_FAILED if differs or below else EXIT_OK
+    return EXIT_FAILED if faults or below else EXIT_OK
+
+
+def _values(part: Coverage, declared: list[Declared], subject: str | None = None) -> list[str]:
+    """Each measurement with its value and, where the passport declares it, the declared one."""
+    lines = []
+    for measurement in part.measurements():
+        entry = _entry(declared, measurement["name"], subject)
+        note = "" if entry is None else f" (declared {entry.value}"
+        if entry is not None:
+            note += f", not checked: {entry.unchecked})" if entry.unchecked else ")"
+        lines.append(f"{measurement['name']} {measurement['value']}{note}")
+    return lines
+
+
+def _entry(declared: list[Declared], name: str, subject: str | None) -> Declared | None:
+    """The entry for a measurement; of several, one with a fault."""
+    found = [entry for entry in declared if (entry.name, entry.subject) == (name, subject)]
+    return max(found, key=lambda entry: entry.fault is not None, default=None)
 
 
 def _minimums(pairs: list[str]) -> dict[str, float]:
@@ -161,8 +176,7 @@ def _below(result: Coverage, each: dict[str, Coverage], minimums: dict[str, floa
 
 def markdown(
     result: Coverage,
-    declared: dict[str, object],
-    differs: list[str],
+    declared: list[Declared],
     each: dict[str, Coverage] | None = None,
     below: list[Below] | None = None,
 ) -> str:
@@ -170,18 +184,21 @@ def markdown(
     lines = ["### Intent coverage", ""]
     if not result.criteria:
         lines += ["No criteria in scope.", ""]
-        return "\n".join([*lines, *_below_list(below or [])])
+        return "\n".join([*lines, *_faults_list(declared), *_below_list(below or [])])
     lines += ["| Measure | Value | Declared |", "| --- | --- | --- |"]
     for measurement in result.measurements():
         name = measurement["name"]
-        stated = f"{_percent(declared[name])}" if name in declared else ""
-        stated += ", differs" if name in differs else ""
+        stated = _stated(_entry(declared, name, None))
         lines.append(f"| {name} | {_percent(measurement['value'])} | {stated} |")
     if each:
         lines += ["", f"| Intent | {' | '.join(NAMES)} |", "| --- |" + " --- |" * len(NAMES)]
         for intent, part in each.items():
-            shares = " | ".join(_percent(m["value"]) for m in part.measurements())
-            lines.append(f"| `{_short(intent)}` | {shares} |")
+            shares = []
+            for measurement in part.measurements():
+                stated = _stated(_entry(declared, measurement["name"], intent))
+                share = _percent(measurement["value"])
+                shares.append(f"{share} (declared {stated})" if stated else share)
+            lines.append(f"| `{_short(intent)}` | {' | '.join(shares)} |")
     lines += ["", "| Criterion | Statement | Status | Evidence |", "| --- | --- | --- | --- |"]
     for criterion in result.criteria:
         statement = cell(criterion.statement)
@@ -195,7 +212,19 @@ def markdown(
             f"| `{_short(criterion.reference)}` | {statement} | {status} | "
             f"{evidence or 'no evidence'} |"
         )
-    return "\n".join([*lines, "", *_below_list(below or [])])
+    return "\n".join([*lines, "", *_faults_list(declared), *_below_list(below or [])])
+
+
+def _stated(entry: Declared | None) -> str:
+    if entry is None:
+        return ""
+    note = ", differs" if entry.fault else ", not checked" if entry.unchecked else ""
+    return f"{cell(_percent(entry.value))}{note}"
+
+
+def _faults_list(declared: list[Declared]) -> list[str]:
+    faults = [f"- {cell(entry.fault)}" for entry in declared if entry.fault is not None]
+    return ["Declared coverage that does not hold (R21):", "", *faults, ""] if faults else []
 
 
 def _below_list(below: list[Below]) -> list[str]:
@@ -234,17 +263,6 @@ def _show(result: Coverage) -> None:
             print("    no evidence")
         for evidence, why in criterion.reasons:
             print(f"    {evidence}: {why}")
-
-
-def _agrees(declared: object, computed: float) -> bool:
-    """Equal at the precision the passport declares, two to four decimals: 0.33 agrees with
-    0.3333, 0.3 and 0 do not."""
-    if not isinstance(declared, int | float) or isinstance(declared, bool):
-        return False
-    text = repr(float(declared))
-    written = len(text.partition(".")[2].rstrip("0")) if "e" not in text else 4
-    decimals = min(4, max(2, written))
-    return round(computed, decimals) == round(float(declared), decimals)
 
 
 if __name__ == "__main__":

@@ -139,7 +139,7 @@ def test_revoked_evidence_does_not_count() -> None:
     items = copy.deepcopy(records())
     items.append(
         {
-            "ois": "0.2",
+            "ois": "0.3",
             "type": "decision",
             "id": f"{NS}/decisions/DEC-90",
             "createdAt": "2026-10-21T08:00:00Z",
@@ -597,3 +597,70 @@ def test_markdown_shows_each_intent_and_what_is_below_the_minimum(
     assert out.endswith(
         " |\n\nBelow the minimum:\n\n- intentCoverage of `INT-143@1` is 0 %, the minimum is 20 %\n"
     )
+
+
+# --- declared coverage (R21) ---------------------------------------------------------------------
+
+
+def declared(tmp_path: Path, fixture: str, /, **changes: Any) -> str:
+    """A passport fixture whose first per-intent or only entry carries the changes."""
+    statement = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+    entries = statement["predicate"]["assessments"]
+    next((e for e in entries if "subject" in e), entries[0]).update(changes)
+    path = tmp_path / fixture
+    path.write_text(json.dumps(statement), encoding="utf-8")
+    return str(path)
+
+
+def test_cli_checks_the_coverage_declared_for_one_intent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = declared(tmp_path, "passport-coverage-per-intent.json")
+    assert main([good, "--per-intent"]) == 0
+    out = capsys.readouterr().out
+    assert f"{INTENT}  intentCoverage 0.5 (declared 0.5)  intentCoverageAttested 0.0  " in out
+    assert "\nintentCoverage 0.6667 (declared 0.6667)\n" in out
+
+    bad = declared(tmp_path, "passport-coverage-per-intent.json", value=0.9)
+    assert main([bad]) == 1
+    err = capsys.readouterr().err
+    assert err == f"ois coverage: declared intentCoverage 0.9 of {INTENT}, computed 0.5\n"
+
+
+def test_cli_does_not_check_an_attested_value_without_verified_signatures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claimed = declared(tmp_path, "unsigned-passport-attested.json", name="intentCoverageAttested",
+                       value=0.9)  # fmt: skip
+    assert main([claimed]) == 0
+    assert (
+        "intentCoverageAttested 0.0 (declared 0.9, not checked: the passport is not signed)"
+        in capsys.readouterr().out
+    )
+    assert main([claimed, "--format", "markdown"]) == 0
+    assert "| intentCoverageAttested | 0 % | 90 %, not checked |" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"name": "coverage"}, "the method defines no measurement coverage"),
+        ({"subject": f"{NS}/intents/INT-142@7"}, "INT-142@7 is not one of the passport's intents"),
+    ],
+)
+def test_cli_fails_on_an_entry_the_method_does_not_define(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changes: Record, message: str
+) -> None:
+    assert main([declared(tmp_path, "passport-coverage-per-intent.json", **changes)]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_cli_fails_on_coverage_declared_without_a_criterion_in_scope(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    statement = passport()
+    statement["predicate"]["scope"] = []
+    path = tmp_path / "passport.json"
+    path.write_text(json.dumps(statement), encoding="utf-8")
+    assert main([str(path)]) == 1
+    assert "no criterion is in scope" in capsys.readouterr().err

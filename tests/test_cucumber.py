@@ -394,7 +394,7 @@ def test_a_context_recorder_that_signs_makes_the_context_attested(repo: Path) ->
     [test] = by_type(recorded.records, "artifact")
     assert test["contextRecordedBy"] == recorder
     assert {e["recordedBy"] for e in by_type(recorded.records, "evidence")} == {recorded.adapter}
-    bundle = {"ois": "0.2", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
+    bundle = {"ois": "0.3", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
               "records": [approved(), pipeline, *recorded.records]}  # fmt: skip
     unsigned = validate(bundle)
     assert any(r.rule == "R12" for r in unsigned.reports)

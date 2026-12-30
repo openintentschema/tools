@@ -80,7 +80,7 @@ def approved(
     version: int = 1,
 ) -> Any:
     draft = {
-        "ois": "0.2",
+        "ois": "0.3",
         "type": "intent",
         "id": id,
         "createdAt": "2026-10-29T08:00:00Z",
@@ -135,7 +135,7 @@ def bundle(*recorded: dict[str, Any]) -> dict[str, Any]:
     people = [records.actor(kind="human", name=n, created_at=AT, id=i) for n, i in
               [("PO", PO), ("QE", QE)]]  # fmt: skip
     return {
-        "ois": "0.2",
+        "ois": "0.3",
         "type": "bundle",
         "id": f"{NS}/bundles/b",
         "createdAt": "2026-10-29T12:00:00Z",

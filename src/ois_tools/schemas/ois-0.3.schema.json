@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openintentschema.io/schema/v0.2/ois.schema.json",
-  "title": "Open Intent Schema v0.2",
+  "$id": "https://openintentschema.io/schema/v0.3/ois.schema.json",
+  "title": "Open Intent Schema v0.3",
   "oneOf": [
     { "$ref": "#/$defs/record" },
     { "$ref": "#/$defs/bundle" }
@@ -36,6 +36,7 @@
         "value": { "type": ["number", "string", "boolean"] },
         "unit": { "type": "string" },
         "method": { "$ref": "#/$defs/uri" },
+        "subject": { "$ref": "#/$defs/ref" },
         "statistic": { "$ref": "#/$defs/statistic" },
         "window": { "$ref": "#/$defs/window" }
       },
@@ -69,7 +70,7 @@
       "type": "object",
       "required": ["ois", "type", "id", "createdAt"],
       "properties": {
-        "ois": { "const": "0.2" },
+        "ois": { "const": "0.3" },
         "id": { "$ref": "#/$defs/id" },
         "createdAt": { "$ref": "#/$defs/timestamp" },
         "profiles": { "type": "array", "items": { "$ref": "#/$defs/uri" } },
@@ -104,6 +105,7 @@
         "language": { "$ref": "#/$defs/language" },
         "target": { "$ref": "#/$defs/target" },
         "criticality": { "enum": ["low", "medium", "high"] },
+        "restates": { "$ref": "#/$defs/criterionRef" },
         "digest": { "$ref": "#/$defs/digest" }
       },
       "additionalProperties": false
@@ -222,6 +224,14 @@
           "if": { "properties": { "gate": { "const": "delegation" } } },
           "then": { "required": ["grants"], "properties": { "outcome": { "enum": ["approved", "rejected"] } } },
           "else": { "not": { "required": ["grants"] } }
+        },
+        {
+          "if": { "properties": { "gate": { "const": "delegation-revocation" } } },
+          "then": {
+            "required": ["rationale"],
+            "properties": { "outcome": { "const": "rejected" } },
+            "not": { "required": ["authority"] }
+          }
         }
       ],
       "required": ["gate", "subject", "outcome", "decidedBy", "decidedAt"],
@@ -308,7 +318,7 @@
       "type": "object",
       "required": ["ois", "release", "intents", "records", "issuedBy", "issuedAt"],
       "properties": {
-        "ois": { "const": "0.2" },
+        "ois": { "const": "0.3" },
         "release": {
           "type": "object",
           "required": ["name", "version"],
