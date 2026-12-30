@@ -1,16 +1,19 @@
-"""Records a release of this project for its Quality Passport; run by release.yml, one command
-per job. Signing and GitHub calls stay in the workflow. The reasons are in docs/architecture.md."""
+"""Records a release of a package of the project for its Quality Passport; run by release.yml,
+one command per job, in the root of the repository that is released. What differs per package is in
+its release-passport.toml. Signing and GitHub calls stay in the workflow. The reasons are in
+docs/architecture.md."""
 
 import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,15 +30,13 @@ from ois_tools.signing import load_private_key, sign
 
 Record = dict[str, Any]
 
-NAMESPACE = "https://openintentschema.io/records/tools"
-APPROVER = f"{NAMESPACE}/actors/maintainer-7d31"
+COMMITTED = Path(__file__).parent.parent / ".ois"  # the intent is that of every package
+ACTORS = "https://openintentschema.io/records/tools"  # the namespace of people, agents and models
+MAINTAINER = "maintainer-7d31"  # whom a login alone in RELEASE_APPROVER stands for
 ISSUER = "https://token.actions.githubusercontent.com"
 EXTENSION = "io.openintentschema.tools"
-CONFORMANCE = "tests/test_fixtures.py"
-# the rule a conformance fixture is about, or `valid`, from the name of its test
-KEY_PATTERN = (
-    r"(?:(?<=test_fixture\[invalid/)|(?<=test_fixture\[))(R[0-9]+|schema|signature|valid)(?=/)"
-)
+PSEUDONYM = re.compile("maintainer-[0-9a-f]{4}")
+TIME = re.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
 class ReleaseError(ValueError):
@@ -51,20 +52,24 @@ class Target:
     location: str  # of SHA256SUMS
     environment: str  # whose approval counts
     run: str
-
-    @property
-    def rehearsal(self) -> bool:
-        return self.environment != "pypi"
+    files: Mapping[str, str]  # the names and where each is published; the first one is tested
+    settings: Mapping[str, Any]  # release-passport.toml
 
 
-def target(version: str, workflow_ref: str, run: str) -> Target:
+def target(settings: Mapping[str, Any], version: str, workflow_ref: str, run: str) -> Target:
     """A release at the tag of this version, otherwise a rehearsal that says so."""
     identity = f"https://github.com/{workflow_ref}"
+    published = {
+        name.format(version=version): location.format(version=version)
+        for name, location in settings["files"].items()
+    }
     if not workflow_ref.endswith(f"@refs/tags/v{version}"):
-        return Target(f"{version}+rehearsal", identity, run, "rehearsal", run)
+        files = dict.fromkeys(published, run)
+        return Target(f"{version}+rehearsal", identity, run, "rehearsal", run, files, settings)
     repository = "/".join(workflow_ref.split("/")[:2])
     location = f"https://github.com/{repository}/releases/download/v{version}/SHA256SUMS"
-    return Target(version, identity, location, "pypi", run)
+    environment = settings["environment"]
+    return Target(version, identity, location, environment, run, published, settings)
 
 
 def checksums(dist: Path) -> str:
@@ -79,8 +84,10 @@ def evidence(
 ) -> tuple[Record, bool]:
     """The committed records, the build and the results of `run_suite` as one bundle, and whether
     the suite passed. `run_suite` writes a JUnit report to the path it gets."""
-    settings = _pyproject(repo)["tool"]["release-passport"]
-    committed = collect(load(path) for path in files([repo / ".ois"]))
+    settings, namespace = goal.settings, goal.settings["namespace"]
+    producer = _actor(settings["producer"])
+    models = [_actor({"kind": "model", **model}) for model in settings["models"]]
+    committed = collect([*(load(path) for path in files([COMMITTED])), producer, *models])
     built = datetime.now(UTC)
     workflow = records.actor(
         kind="tool",
@@ -88,17 +95,17 @@ def evidence(
         version=goal.version,
         identity={"issuer": ISSUER, "subject": goal.identity},
         created_at=built,
-        namespace=NAMESPACE,
+        namespace=namespace,
     )
 
     def written(source: records.Source, kind: str, at: datetime) -> Record:
         made = records.artifact(
             source,
             kind=kind,
-            produced_by=settings["producer"],
-            models=settings["models"],
+            produced_by=records.reference(producer),
+            models=[records.reference(model) for model in models],
             created_at=at,
-            namespace=NAMESPACE,
+            namespace=namespace,
             known=committed,
         )
         return made | {"extensions": {EXTENSION: {"authorship": settings["authorship"]}}}
@@ -110,17 +117,19 @@ def evidence(
             produced_by=records.reference(workflow),
             inputs=[record["id"] for record in inputs],
             created_at=built,
-            namespace=NAMESPACE,
+            namespace=namespace,
         )
 
     code = written(records.commit_source(repo), "code", built)
-    paths = _files(dist)
-    if [path.name.endswith(".whl") for path in paths] != [True, False]:
-        raise ReleaseError(f"expected one wheel and one sdist in {dist}")
-    wheel, sdist = (build(records.file_source(p, _location(goal, p)), [code]) for p in paths)
+    if {path.name for path in _files(dist)} != goal.files.keys():
+        raise ReleaseError(f"expected {' and '.join(goal.files)} in {dist}")
+    parts = [
+        build(records.file_source(dist / name, location), [code])
+        for name, location in goal.files.items()
+    ]
     digest = {"sha256": hashlib.sha256(checksums(dist).encode()).hexdigest()}
-    released = build(records.Source(goal.location, digest, "SHA256SUMS"), [wheel, sdist])
-    found = [*committed, workflow, code, wheel, sdist, released]
+    released = build(records.Source(goal.location, digest, "SHA256SUMS"), parts)
+    found = [*committed, workflow, code, *parts, released]
 
     # a result is later than its build, and timestamps have whole seconds
     time.sleep(1 - built.microsecond / 1_000_000)
@@ -130,25 +139,38 @@ def evidence(
         content = report.read_bytes() if report.exists() else None
     now = datetime.now(UTC)
     if content is None:
-        return records.bundle(found, created_at=now, namespace=NAMESPACE), False
-    test = written(records.file_source(repo / CONFORMANCE), "test", now)
+        return records.bundle(found, created_at=now, namespace=namespace), False
+    test = written(records.file_source(repo / settings["conformance"]), "test", now)
+    intents = records.intents_among(found)
     recorded = record_run(
         [JUnitReport(content, now)],
-        intents=records.intents_among(found),
-        test_producer=settings["producer"],
-        test_models=settings["models"],
-        namespace=NAMESPACE,
+        intents=intents,
+        test_producer=records.reference(producer),
+        test_models=[records.reference(model) for model in models],
+        namespace=namespace,
         repo=repo,
         created_at=now,
         known=[*found, test],
-        subject=wheel["id"],
+        subject=parts[0]["id"],
         run=goal.run,
-        key_pattern=KEY_PATTERN,
+        key_pattern=settings["keys"],
     )
     if recorded.unmatched:
         raise ReleaseError(f"results without evidence: {'; '.join(recorded.unmatched)}")
+    results = {r["criterion"] for r in recorded.records if r["type"] == "evidence"}
+    if missing := [criterion for criterion, _ in _criteria(intents) if criterion not in results]:
+        raise ReleaseError(f"no result for {', '.join(missing)}")
     found += [test, *recorded.records]
-    return records.bundle(found, created_at=now, namespace=NAMESPACE), passed
+    return records.bundle(found, created_at=now, namespace=namespace), passed
+
+
+def _actor(fields: Mapping[str, Any]) -> Record:
+    """A person, an agent or a model. `since` is its createdAt, so that every passport has the
+    same record of it."""
+    since = fields["since"]
+    created_at = datetime.fromisoformat(since) if isinstance(since, str) else since
+    named = {key: value for key, value in fields.items() if key != "since"}
+    return records.actor(**named, created_at=created_at, namespace=ACTORS)
 
 
 def release_build(found: Iterable[Record]) -> Record:
@@ -160,17 +182,51 @@ def release_build(found: Iterable[Record]) -> Record:
     return released[0]
 
 
+def maintainers(secret: str) -> dict[str, dict[str, str]]:
+    """Who may approve a release, by login: a line with the login of the first maintainer, or with
+    a login, a pseudonym and the time from which it is used. No message repeats a line."""
+    found: dict[str, dict[str, str]] = {}
+    for number, line in enumerate(secret.splitlines(), start=1):
+        if not line.strip():
+            continue
+        login, *rest = line.lower().split()
+        person = {"name": MAINTAINER} if not rest else _pseudonym(rest)
+        taken = [known["name"] for known in found.values()]
+        if person is None or login in found or person["name"] in taken:
+            raise ReleaseError(
+                f"RELEASE_APPROVER, line {number}: expected a login, `maintainer-` with four "
+                "hexadecimal digits and a past time such as 2026-12-31T00:00:00Z, each login and "
+                f"pseudonym once; a login alone stands for {MAINTAINER}"
+            )
+        found[login] = person
+    if not found:
+        raise ReleaseError("RELEASE_APPROVER is not set, so no approval can be recognised")
+    return found
+
+
+def _pseudonym(fields: list[str]) -> dict[str, str] | None:
+    match fields:
+        case [name, since] if PSEUDONYM.fullmatch(name) and TIME.fullmatch(since.upper()):
+            try:
+                past = datetime.fromisoformat(since.upper()) <= datetime.now(UTC)
+            except ValueError:  # no such day
+                return None
+            return {"name": name, "since": since.upper()} if past else None
+    return None
+
+
 def approval(
     approvals: list[Any], jobs: Mapping[str, Any], *, job: str, environment: str, approver: str
-) -> dict[str, str]:
-    """What GitHub says about the review of `environment` by the login `approver`, without any
-    login. GitHub reports no time, so the start of the approved job stands for it."""
-    if not approver:
-        raise ReleaseError("RELEASE_APPROVER is not set, so no approval can be recognised")
+) -> dict[str, Any]:
+    """What GitHub says about the review of `environment` by one of the maintainers in `approver`,
+    with the pseudonym and without any login. GitHub reports no time, so the start of the approved
+    job stands for it."""
+    known = maintainers(approver)
     for entry in approvals:
+        person = known.get(entry["user"]["login"].lower())
         if (
             entry["state"] == "approved"
-            and entry["user"]["login"].lower() == approver.lower()
+            and person
             and environment in [reviewed["name"] for reviewed in entry["environments"]]
         ):
             break
@@ -179,10 +235,15 @@ def approval(
     started = [entry["started_at"] for entry in jobs["jobs"] if entry["name"] == job]
     if len(started) != 1 or not started[0]:
         raise ReleaseError(f"the run has no started job {job!r}")
-    return {"environment": environment, "state": "approved", "decidedAt": started[0]}
+    return {
+        "environment": environment,
+        "state": "approved",
+        "decidedAt": started[0],
+        "decidedBy": person,
+    }
 
 
-def passport(bundle: Record, sums: str, approved: Mapping[str, str], goal: Target) -> Record:
+def passport(bundle: Record, sums: str, approved: Mapping[str, Any], goal: Target) -> Record:
     """The passport for the files `sums` lists, not yet signed, with the approval as the release
     decision."""
     if (approved["environment"], approved["state"]) != (goal.environment, "approved"):
@@ -191,6 +252,10 @@ def passport(bundle: Record, sums: str, approved: Mapping[str, str], goal: Targe
             f"of {goal.environment}"
         )
     found = bundle["records"]
+    person = approved["decidedBy"]
+    decided_by = f"{ACTORS}/actors/{person['name']}"
+    if decided_by not in [record["id"] for record in found]:
+        found = [*found, _actor({"kind": "human", **person})]
     released = release_build(found)
     if hashlib.sha256(sums.encode()).hexdigest() != released["digest"]["sha256"]:
         raise ReleaseError("SHA256SUMS is not the file the evidence was recorded for")
@@ -202,16 +267,16 @@ def passport(bundle: Record, sums: str, approved: Mapping[str, str], goal: Targe
         gate="release",
         subject=released["id"],
         outcome="approved",
-        decided_by=APPROVER,
+        decided_by=decided_by,
         decided_at=datetime.fromisoformat(approved["decidedAt"]),
         rationale=f"Approved as required reviewer of the environment {goal.environment}; "
         "decidedAt is the start of the approved job.",
         records=found,
-        namespace=NAMESPACE,
+        namespace=goal.settings["namespace"],
     )
     return passports.build(
         [*found, decision],
-        release=Release("ois-tools", goal.version, goal.location),
+        release=Release(goal.settings["name"], goal.version, goal.location),
         build=released["id"],
         subjects=subjects,
         issued_by=released["producedBy"],
@@ -221,7 +286,8 @@ def passport(bundle: Record, sums: str, approved: Mapping[str, str], goal: Targe
 
 
 def summary(statement: Record) -> str:
-    """Who did what, as the passport states it: a Markdown table for the release text."""
+    """Who did what, and each requirement with its result, as the passport states it: Markdown for
+    the release text."""
     predicate = statement["predicate"]
     found = predicate["records"]
     actors = {records.reference(r): r for r in found if r["type"] == "actor"}
@@ -255,11 +321,7 @@ def summary(statement: Record) -> str:
     add("Conformance tests written", test, "producedBy", None)
     released = release_build(found)
     add("Package built", released, "producedBy", "createdAt")
-    results: dict[str, set[str]] = {
-        f"{records.reference(intent)}#{c['key']}": set()
-        for intent in intents
-        for c in intent["criteria"]
-    }
+    results: dict[str, set[str]] = {criterion: set() for criterion, _ in _criteria(intents)}
     tested = [r for r in found if r["type"] == "evidence" and r["criterion"] in results]
     for record in tested:
         results[record["criterion"]].add(record["result"])
@@ -270,27 +332,57 @@ def summary(statement: Record) -> str:
 
     release = predicate["release"]
     coverage = next(m["value"] for m in predicate["assessments"] if m["name"] == "intentCoverage")
+    commit, path = code["digest"]["gitCommit"], test["path"]
+    page = code["location"].removeprefix("git+").rpartition("@")[0].removesuffix(".git")
+    [package] = [
+        subject["name"]
+        for subject in statement["subject"]
+        for build in found
+        if build["id"] == tested[0]["subject"] and build["digest"] == subject["digest"]
+    ]
     lines = [
         f"## Who did what in {release['name']} {release['version']}",
         "",
         "| What | Who | When (UTC) |",
         "| --- | --- | --- |",
-        *(
-            f"| {' | '.join(' '.join(cell.split()).replace('|', chr(92) + '|') for cell in row)} |"
-            for row in rows
-        ),
+        *(_row(row) for row in rows),
         "",
-        code["extensions"][EXTENSION]["authorship"],
+        f"{code['extensions'][EXTENSION]['authorship']} The [history]({page}/commits/{commit}) "
+        "names who committed each change.",
         "",
         f"Intent coverage: {round(coverage * 100, 1):g} %. It counts tests that someone other than "
         "the author of the code wrote from the requirements alone.",
+        "",
+        "<details><summary>Each requirement and its result</summary>",
+        "",
+        f"Tested: `{package}`, built from commit [`{commit[:7]}`]({page}/tree/{commit}), "
+        f"with [{path}]({page}/blob/{commit}/{path}).",
+        "",
+        "| Requirement | What it says | Result |",
+        "| --- | --- | --- |",
+        *(
+            _row((stated["key"], stated["statement"], ", ".join(sorted(results[criterion]))))
+            for criterion, stated in _criteria(intents)
+        ),
+        "",
+        "</details>",
     ]
     return "\n".join(lines) + "\n"
 
 
-def conformance_tests(report: Path) -> bool:
-    command = [sys.executable, "-m", "pytest", "-q", CONFORMANCE, "--junitxml", str(report)]
-    return subprocess.run(command).returncode == 0
+def _criteria(intents: Iterable[Record]) -> list[tuple[str, Record]]:
+    return [(f"{records.reference(i)}#{c['key']}", c) for i in intents for c in i["criteria"]]
+
+
+def _row(cells: Iterable[str]) -> str:
+    """A row of a Markdown table: one line, without columns or HTML of its own."""
+    safe = (" ".join(cell.split()).replace("|", "\\|").replace("<", "&lt;") for cell in cells)
+    return f"| {' | '.join(safe)} |"
+
+
+def conformance_tests(command: Sequence[str], dist: Path, report: Path) -> bool:
+    values = {"python": sys.executable, "dist": dist, "report": report}
+    return subprocess.run([part.format(**values) for part in command]).returncode == 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -337,18 +429,19 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _evidence(args: argparse.Namespace) -> None:
-    tested = False
+    goal, tested = _target(args), False
 
     def run_suite(report: Path) -> bool:
         nonlocal tested
-        passed, tested = conformance_tests(report), True
+        passed = conformance_tests(goal.settings["command"], args.dist, report)
+        tested = True
         _output("conformance", "passed" if passed else "failed")
         return passed
 
     try:
         if args.sums.read_text(encoding="utf-8") != checksums(args.dist):
             raise ReleaseError(f"the files in {args.dist} differ from {args.sums}")
-        bundle, _ = evidence(Path(), args.dist, _target(args), run_suite)
+        bundle, _ = evidence(Path(), args.dist, goal, run_suite)
         _write(args.output, bundle)
         _output("build", release_build(bundle["records"])["id"])
     except Exception:
@@ -379,21 +472,19 @@ def _summary(args: argparse.Namespace) -> None:
 
 
 def _target(args: argparse.Namespace) -> Target:
-    return target(_pyproject(Path())["project"]["version"], args.workflow_ref, args.run)
+    settings = tomllib.loads(Path("release-passport.toml").read_text(encoding="utf-8"))
+    return target(settings, version_of(Path()), args.workflow_ref, args.run)
 
 
-def _pyproject(repo: Path) -> dict[str, Any]:
-    return tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8"))
+def version_of(repo: Path) -> str:
+    if (package := repo / "package.json").exists():
+        return str(_read(package)["version"])
+    project = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8"))
+    return str(project["project"]["version"])
 
 
 def _files(dist: Path) -> list[Path]:
     return sorted(path for path in dist.iterdir() if not path.name.startswith("."))
-
-
-def _location(goal: Target, path: Path) -> str:
-    if goal.rehearsal:
-        return goal.run
-    return f"pkg:pypi/ois-tools@{goal.version}?file_name={path.name}"
 
 
 def _output(name: str, value: str) -> None:

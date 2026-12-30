@@ -26,24 +26,28 @@ from release_passport import (
 )
 from test_fixtures import IMPLEMENTED
 
-from ois_tools import validate
+from ois_tools import records, validate
 from ois_tools.signing import generate_key, load_public_key, open_envelope
 
 ROOT = Path(__file__).parent.parent
 TAG = "openintentschema/tools/.github/workflows/release.yml@refs/tags/v0.19.1"
 RUN = "https://github.com/openintentschema/tools/actions/runs/1"
 WHEEL, SDIST = "ois_tools-0.19.1-py3-none-any.whl", "ois_tools-0.19.1.tar.gz"
-RELEASE = target("0.19.1", TAG, RUN)
-REHEARSAL = target("0.19.1", TAG.replace("tags/v0.19.1", "heads/main"), RUN)
+TOOLS = "https://openintentschema.io/records/tools"
+SETTINGS = tomllib.loads((ROOT / "release-passport.toml").read_text(encoding="utf-8"))
+RELEASE = target(SETTINGS, "0.19.1", TAG, RUN)
+REHEARSAL = target(SETTINGS, "0.19.1", TAG.replace("tags/v0.19.1", "heads/main"), RUN)
 CORE = sorted(rule for rule in IMPLEMENTED if "/" not in rule)
 
-Suite = Callable[[Path], bool]
+Suite = Callable[..., bool]
 
 
 def suite(*failing: str) -> Suite:
-    """A run of the conformance tests, with one invalid fixture per rule and a valid one."""
+    """A run of the conformance tests, with one invalid fixture per rule and a valid one. The
+    report is its last argument, as for `conformance_tests`."""
 
-    def run(report: Path) -> bool:
+    def run(*arguments: Path) -> bool:
+        report = arguments[-1]
         names = {rule: f"test_fixture[invalid/{rule}/a.json]" for rule in CORE}
         names["valid"] = "test_fixture[valid/a.json]"
         cases = "".join(
@@ -61,9 +65,9 @@ def suite(*failing: str) -> Suite:
 
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A checkout of this project: its records, its settings and the conformance tests."""
+    """A checkout of this project without its records, which stand next to the script."""
     root = tmp_path_factory.mktemp("tools")
-    shutil.copytree(ROOT / ".ois", root / ".ois")
+    shutil.copy(ROOT / "release-passport.toml", root)
     settings = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     settings = re.sub(r'^version = ".*"$', 'version = "0.19.1"', settings, count=1, flags=re.M)
     (root / "pyproject.toml").write_text(settings, encoding="utf-8")
@@ -115,8 +119,8 @@ def test_a_run_at_the_tag_is_a_release() -> None:
 def test_any_other_run_is_a_rehearsal() -> None:
     assert (REHEARSAL.version, REHEARSAL.environment) == ("0.19.1+rehearsal", "rehearsal")
     assert REHEARSAL.location == RUN
-    other_tag = target("0.19.1", TAG.replace("0.19.1", "0.19.2"), RUN)
-    branch = target("0.19.1", TAG.replace("tags/", "heads/"), RUN)
+    other_tag = target(SETTINGS, "0.19.1", TAG.replace("0.19.1", "0.19.2"), RUN)
+    branch = target(SETTINGS, "0.19.1", TAG.replace("tags/", "heads/"), RUN)
     assert other_tag.environment == branch.environment == "rehearsal"
 
 
@@ -133,9 +137,9 @@ def test_the_checksums_are_those_of_sha256sum(dist: Path, tmp_path: Path) -> Non
     )
 
 
-def test_a_dist_without_one_wheel_and_one_sdist_is_refused(repo: Path, tmp_path: Path) -> None:
+def test_other_files_than_the_settings_name_are_refused(repo: Path, tmp_path: Path) -> None:
     (tmp_path / WHEEL).write_bytes(b"wheel")
-    with pytest.raises(ReleaseError, match="one wheel and one sdist"):
+    with pytest.raises(ReleaseError, match=re.escape(SDIST)):
         evidence(repo, tmp_path, RELEASE, suite())
 
 
@@ -170,14 +174,36 @@ def test_the_results_are_later_than_the_build(recorded: dict[str, Any]) -> None:
 
 
 def test_code_and_test_name_their_producer_models_and_authorship(recorded: dict[str, Any]) -> None:
-    settings = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["release-passport"]
     [code], [test] = of(recorded, "artifact", "code"), of(recorded, "artifact", "test")
     for artifact in (code, test):
-        assert artifact["producedBy"] == settings["producer"]
-        assert artifact["models"] == settings["models"]
+        assert artifact["producedBy"] == f"{TOOLS}/actors/claude-code@2.1.358"
+        assert artifact["models"] == [
+            f"{TOOLS}/actors/claude-fable@5.2",
+            f"{TOOLS}/actors/claude-opus@5.6",
+        ]
         assert artifact["extensions"] == {
-            "io.openintentschema.tools": {"authorship": settings["authorship"]}
+            "io.openintentschema.tools": {"authorship": SETTINGS["authorship"]}
         }
+
+
+def test_the_settings_give_the_records_of_agent_and_models(recorded: dict[str, Any]) -> None:
+    committed = [json.loads(path.read_text()) for path in (ROOT / ".ois/actors").iterdir()]
+    named = [SETTINGS["producer"], *SETTINGS["models"]]
+    for actor in named:
+        [record] = [r for r in of(recorded, "actor") if r["name"] == actor["name"]]
+        same = [r for r in committed if records.reference(r) == records.reference(record)]
+        assert same in ([], [record])  # equal in every passport, or a merged bundle breaks R10
+
+
+def test_a_new_agent_version_needs_no_file(repo: Path, dist: Path) -> None:
+    newer = SETTINGS["producer"] | {"version": "9.9.9", "since": datetime(2027, 1, 15, tzinfo=UTC)}
+    goal = target({**SETTINGS, "producer": newer}, "0.19.1", TAG, RUN)
+    first, second = (evidence(repo, dist, goal, suite())[0] for _ in range(2))
+    assert validate(first).reports == []
+    [code] = of(first, "artifact", "code")
+    assert code["producedBy"] == f"{TOOLS}/actors/claude-code@9.9.9"
+    made = [[r for r in of(b, "actor") if r.get("version") == "9.9.9"] for b in (first, second)]
+    assert made[0] == made[1] and made[0][0]["createdAt"] == "2027-01-15T00:00:00Z"
 
 
 def test_a_rehearsal_cannot_pass_for_a_release(repo: Path, dist: Path) -> None:
@@ -203,10 +229,57 @@ def test_a_rule_without_a_criterion_is_refused(repo: Path, dist: Path) -> None:
         evidence(repo, dist, RELEASE, newer)
 
 
+def test_a_criterion_without_a_result_is_refused(repo: Path, dist: Path) -> None:
+    def shorter(report: Path) -> bool:
+        suite()(report)
+        report.write_text(report.read_text().replace("invalid/R5/", "invalid/"))
+        return True
+
+    with pytest.raises(ReleaseError, match=r"no result for \S+/validator@1#R5$"):
+        evidence(repo, dist, RELEASE, shorter)
+
+
 def test_a_suite_that_wrote_no_report_counts_as_failed(repo: Path, dist: Path) -> None:
     bundle, passed = evidence(repo, dist, RELEASE, lambda report: False)
     assert not passed
     assert of(bundle, "evidence") == []
+
+
+NPM = {
+    **SETTINGS,
+    "name": "ois-tools (npm)",
+    "namespace": "https://openintentschema.io/records/tools-js",
+    "environment": "npm",
+    "files": {"ois-tools-{version}.tgz": "pkg:npm/ois-tools@{version}"},
+}
+NPM_TAG = "openintentschema/tools-js/.github/workflows/release.yml@refs/tags/v0.6.1"
+
+
+def test_the_npm_package_is_recorded_with_the_same_intent(repo: Path, tmp_path: Path) -> None:
+    (tmp_path / "ois-tools-0.6.1.tgz").write_bytes(b"package")
+    goal = target(NPM, "0.6.1", NPM_TAG, RUN)
+    bundle, passed = evidence(repo, tmp_path, goal, suite())
+    assert passed
+    statement = passport(bundle, checksums(tmp_path), GRANTED | {"environment": "npm"}, goal)
+    assert reported(statement) == {("R21", "info")}  # not signed yet
+    assert [s["name"] for s in statement["subject"]] == ["ois-tools-0.6.1.tgz"]
+    assert statement["predicate"]["release"]["name"] == "ois-tools (npm)"
+    assert statement["predicate"]["intents"] == [f"{TOOLS}/intents/validator@1"]
+    released = release_build(bundle["records"])
+    [package] = [r for r in of(bundle, "artifact", "build") if r["id"] in released["inputs"]]
+    assert package["location"] == "pkg:npm/ois-tools@0.6.1"
+    assert {r["subject"] for r in of(bundle, "evidence")} == {package["id"]}
+    made = [
+        r["id"] for r in statement["predicate"]["records"] if r.get("kind") in ("build", "tool")
+    ]
+    assert made and all(i.startswith("https://openintentschema.io/records/tools-js/") for i in made)
+
+
+def test_a_rehearsal_expects_the_files_of_the_plain_version(repo: Path, tmp_path: Path) -> None:
+    (tmp_path / "ois-tools-0.6.1.tgz").write_bytes(b"package")
+    goal = target(NPM, "0.6.1", NPM_TAG.replace("tags/v0.6.1", "heads/main"), RUN)
+    assert goal.environment == "rehearsal"
+    assert evidence(repo, tmp_path, goal, suite())[1]
 
 
 # --- the command `evidence` -------------------------------------------------------------------
@@ -241,7 +314,7 @@ def test_the_command_passes_on_the_outcome_and_the_build(
 def test_the_outcome_is_known_even_if_recording_fails(
     job: Path, dist: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(report: Path) -> bool:
+    def broken(command: list[str], dist: Path, report: Path) -> bool:
         report.write_text("no XML")
         return True
 
@@ -260,6 +333,24 @@ def test_files_that_differ_from_the_checksums_are_refused(
     assert "differ" in capsys.readouterr().err
     assert not (job / "bundle.json").exists()
     assert (job / "output").read_text() == "conformance=passed\n"  # the tests ran all the same
+
+
+def test_the_version_comes_from_package_json_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    assert release_passport.version_of(tmp_path) == "1.0.0"
+    (tmp_path / "package.json").write_text('{"version": "2.0.0"}')
+    assert release_passport.version_of(tmp_path) == "2.0.0"
+
+
+def test_the_conformance_tests_are_run_as_the_settings_say(tmp_path: Path) -> None:
+    write = "import sys; open(sys.argv[2], 'w').write(sys.argv[1])"
+    command = ["{python}", "-c", write, "{dist}", "{report}"]
+    report = tmp_path / "report.xml"
+    assert release_passport.conformance_tests(command, tmp_path, report)
+    assert report.read_text() == str(tmp_path)
+    assert not release_passport.conformance_tests(["{python}", "-c", "exit(1)"], tmp_path, report)
 
 
 # --- approval ---------------------------------------------------------------------------------
@@ -282,7 +373,13 @@ JOBS = {
         {"name": "Publish", "started_at": "2026-12-30T16:06:55Z"},
     ],
 }
-GRANTED = {"environment": "pypi", "state": "approved", "decidedAt": "2026-12-30T16:06:55Z"}
+GRANTED: dict[str, Any] = {
+    "environment": "pypi",
+    "state": "approved",
+    "decidedAt": "2026-12-30T16:06:55Z",
+    "decidedBy": {"name": "maintainer-7d31"},
+}
+SECOND = {"name": "maintainer-2c9a", "since": "2026-12-30T12:00:00Z"}
 
 
 def test_the_approval_of_the_expected_person_counts_with_the_start_of_the_job() -> None:
@@ -305,6 +402,46 @@ def test_without_that_approval_there_is_none(approvals: list[Any]) -> None:
     with pytest.raises(ReleaseError, match="no approval") as error:
         approval(approvals, JOBS, job="Publish", environment="pypi", approver="someone")
     assert "some" not in str(error.value).lower()
+
+
+@pytest.mark.parametrize("login", ["someone", "Second"])
+def test_each_line_of_the_secret_is_a_maintainer(login: str) -> None:
+    secret = "someone\nsecond maintainer-2c9a 2026-12-30T12:00:00Z\n"
+    found = approval([reviewed(login)], JOBS, job="Publish", environment="pypi", approver=secret)
+    assert found["decidedBy"] == (SECOND if login == "Second" else GRANTED["decidedBy"])
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "someone maintainer-2c9a",
+        "someone Some.One 2026-12-30T12:00:00Z",
+        "someone maintainer-2c9a soon",
+        "someone maintainer-2c9a 2026-02-30T25:61:00Z",
+        "someone maintainer-2c9a 2072-01-01T00:00:00Z",
+        "someone\nsomebody-else",
+        "someone\nsomebody-else maintainer-7d31 2026-12-30T12:00:00Z",
+        "someone maintainer-2c9a 2026-12-30T12:00:00Z\nother maintainer-2c9a 2026-12-30T12:00:00Z",
+        "someone\nSomeone maintainer-2c9a 2026-12-30T12:00:00Z",
+    ],
+    ids=[
+        "no time",
+        "a name",
+        "no date",
+        "no such day",
+        "future",
+        "two logins alone",
+        "the first pseudonym again",
+        "one pseudonym twice",
+        "one login twice",
+    ],
+)
+def test_a_wrong_line_is_refused_without_repeating_it(secret: str) -> None:
+    last = len(secret.splitlines())
+    with pytest.raises(ReleaseError, match=f"RELEASE_APPROVER, line {last}:") as error:
+        approval([reviewed()], JOBS, job="Publish", environment="pypi", approver=secret)
+    message = str(error.value).lower()
+    assert "some" not in message and "2c9a" not in message and "2072" not in message
 
 
 def test_an_unknown_approver_is_refused() -> None:
@@ -376,6 +513,18 @@ def test_the_decision_is_the_maintainers_and_says_how_it_was_dated(
     assert "decidedAt is the start of the approved job" in decision["rationale"]
 
 
+def test_a_new_maintainer_needs_no_file(recorded: dict[str, Any], dist: Path) -> None:
+    result = passport(recorded, checksums(dist), GRANTED | {"decidedBy": SECOND}, RELEASE)
+    assert reported(result) == {("R21", "info")}  # not signed yet
+    found = result["predicate"]["records"]
+    [decision] = [r for r in found if r.get("gate") == "release"]
+    assert decision["decidedBy"] == f"{TOOLS}/actors/maintainer-2c9a"
+    [person] = [r for r in found if r["id"] == decision["decidedBy"]]
+    assert (person["kind"], person["name"]) == ("human", "maintainer-2c9a")
+    assert person["createdAt"] == SECOND["since"]
+    assert "Release approved | maintainer-2c9a" in summary(result)
+
+
 def test_files_other_than_the_recorded_ones_are_refused(
     recorded: dict[str, Any], dist: Path
 ) -> None:
@@ -417,7 +566,8 @@ def statement(recorded: dict[str, Any], dist: Path) -> dict[str, Any]:
 
 
 def rows(text: str) -> list[list[str]]:
-    lines = [line for line in text.splitlines() if line.startswith("| ")]
+    """The rows of the first table."""
+    lines = [line for line in text.partition("<details>")[0].splitlines() if line.startswith("| ")]
     return [[cell.strip() for cell in line.strip("|").split(" | ")] for line in lines[2:]]
 
 
@@ -458,11 +608,46 @@ def test_the_summary_counts_the_criteria_that_passed(
     assert "21 of 22 criteria passed" in summary(broken)
 
 
+def test_the_summary_lists_each_requirement_with_its_result(statement: dict[str, Any]) -> None:
+    broken = json.loads(json.dumps(statement))
+    found = broken["predicate"]["records"]
+    [one] = [r for r in found if r.get("criterion", "").endswith("#R5")]
+    one["result"] = "fail"
+    text = summary(broken)
+    _, _, details = text.partition("<details>")
+    listed = [
+        [cell.strip() for cell in line.strip("|").split(" | ")]
+        for line in details.splitlines()
+        if line.startswith("| ")
+    ][2:]
+    [intent] = [r for r in found if r["type"] == "intent"]
+    assert [(key, says) for key, says, _ in listed] == [
+        (c["key"], c["statement"]) for c in intent["criteria"]
+    ]
+    assert {key: result for key, _, result in listed if result != "pass"} == {"R5": "fail"}
+    assert text.count("<details>") == text.count("</details>") == 1
+
+
+def test_the_summary_links_the_code_and_the_test(statement: dict[str, Any]) -> None:
+    [test] = [r for r in statement["predicate"]["records"] if r.get("kind") == "test"]
+    assert test["path"] == "tests/test_fixtures.py"
+    commit = test["digest"]["gitCommit"]
+    page = "https://github.com/openintentschema/tools"
+    text = summary(statement)
+    assert f"[{test['path']}]({page}/blob/{commit}/{test['path']})" in text
+    assert f"[`{commit[:7]}`]({page}/tree/{commit})" in text
+    assert f"`{WHEEL}`" in text
+    assert f"[history]({page}/commits/{commit})" in text  # names everyone who committed
+
+
 def test_a_title_cannot_break_the_table(statement: dict[str, Any]) -> None:
     odd = json.loads(json.dumps(statement))
     [intent] = [r for r in odd["predicate"]["records"] if r["type"] == "intent"]
     intent["title"] = "a | b\nc"
-    assert "a \\| b c" in summary(odd)
+    intent["criteria"][0]["statement"] = "no </details> here"
+    text = summary(odd)
+    assert "a \\| b c" in text
+    assert "no &lt;/details> here" in text and text.count("</details>") == 1
 
 
 def test_the_command_writes_the_summary(job: Path, statement: dict[str, Any]) -> None:

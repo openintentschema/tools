@@ -5,9 +5,15 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.19.2 (2026-12-30)
+
 - The text of each GitHub release shows who did what: who wrote and approved the requirements, wrote
-  code and tests, built and tested the package and approved the release. The table is made from the
+  code and tests, built and tested the package and approved the release. Below it stands each
+  requirement with its result, with links to the code and the test. All of it is made from the
   signed passport.
+- `ois junit` also reads the tests outside of `describe` in a report of the test runner of Node.js
+  (`node --test --test-reporter=junit`). They stand outside of a `testsuite` and were left out
+  without a message.
 
 ## 0.19.1 (2026-12-30)
 

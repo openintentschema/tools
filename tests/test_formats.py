@@ -65,6 +65,33 @@ def test_trx_from_xunit_and_mstest() -> None:
     assert mstest["RoundsDown"].result == "pass"
 
 
+def test_node_writes_tests_outside_of_a_suite() -> None:
+    found = by_name(read("node.xml"))
+    assert {name: case.result for name, case in found.items()} == {
+        "AC-1 rounds down": "pass",
+        "without a key": "pass",
+        "rejects negative amounts @AC-2": "fail",
+    }
+    # Node.js calls their class "test" in every file, so they are named after the file instead
+    assert found["AC-1 rounds down"].classname == ""
+    assert found["AC-1 rounds down"].observed_at == AT  # only a suite has a timestamp
+    assert found["rejects negative amounts @AC-2"].classname == "Invoices"
+
+
+def test_only_the_class_of_a_test_outside_of_a_suite_is_dropped() -> None:
+    case_ = '<testcase name="a" classname="test"/>'
+    inside = f"<testsuites><testsuite>{case_}</testsuite></testsuites>"
+    outside = f"<testsuites>{case_.replace('test"', 'Totals"')}</testsuites>"
+    found = [cases(JUnitReport(text.encode()), AT)[0].classname for text in (inside, outside)]
+    assert found == ["test", "Totals"]
+
+
+def test_a_timestamp_matters_only_where_tests_are() -> None:
+    report = b"""<testsuites timestamp="yesterday"><testsuite>
+    <testcase name="a" timestamp="soon"/></testsuite></testsuites>"""
+    assert [case.name for case in cases(JUnitReport(report), AT)] == ["a"]
+
+
 def test_junit_xml_is_still_read() -> None:
     assert by_name(read("pytest.xml"))["test_rounds_down"].properties == (("criterion", "AC-1"),)
 

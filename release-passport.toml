@@ -1,0 +1,36 @@
+# How scripts/release_passport.py records a release; docs/architecture.md explains it.
+name = "ois-tools"
+namespace = "https://openintentschema.io/records/tools"
+environment = "pypi" # whose approval releases
+conformance = "tests/test_fixtures.py"
+command = ["{python}", "-m", "pytest", "-q", "tests/test_fixtures.py", "--junitxml", "{report}"]
+# the rule a conformance fixture is about, or `valid`, from the name of its test
+keys = '(?:(?<=test_fixture\[invalid/)|(?<=test_fixture\[))(R[0-9]+|schema|signature|valid)(?=/)'
+
+authorship = "Written from 2026-10-28 on by several versions of this agent; producedBy names the version of the latest change, models every model that took part."
+
+# Who wrote code and tests, as the passport states it. Their records are made from these lines;
+# `since` is when a version was first named here, the same in every repository of the project.
+[producer]
+kind = "agent"
+name = "Claude Code"
+version = "2.1.358"
+operator = "openintentschema"
+since = 2026-12-30T17:29:25Z
+
+[[models]]
+name = "Claude Fable"
+version = "5.2"
+operator = "Anthropic"
+since = 2026-12-30T17:29:26Z
+
+[[models]]
+name = "Claude Opus"
+version = "5.6"
+operator = "Anthropic"
+since = 2026-12-30T17:29:27Z
+
+# the files of a release and where each is published; the tests are about the first
+[files]
+"ois_tools-{version}-py3-none-any.whl" = "pkg:pypi/ois-tools@{version}?file_name=ois_tools-{version}-py3-none-any.whl"
+"ois_tools-{version}.tar.gz" = "pkg:pypi/ois-tools@{version}?file_name=ois_tools-{version}.tar.gz"

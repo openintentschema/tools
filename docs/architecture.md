@@ -484,8 +484,21 @@ the passport states is true, also what looks modest.
   the pipeline that built the wheel, and does not look at the code the build was made from. That
   is a gap in the rule and not used.
 - **Producer.** `producedBy` names one version of the agent, but several took part. The `code` and
-  `test` artifacts say so in the extension `io.openintentschema.tools`; the values are in
-  `[tool.release-passport]` of `pyproject.toml`.
+  `test` artifacts say so in the extension `io.openintentschema.tools`. People who commit get no
+  record; the release text links the history, which names them.
+- **Actors need no file.** The script makes the records of the agent, of its models and of a
+  maintainer who approves from `release-passport.toml` and the secret `RELEASE_APPROVER`. Their
+  `createdAt` comes from there too, so that the record of an actor is the same in every passport,
+  as R10 asks of records read together. `.ois/actors/` holds those the intent
+  and its approval name.
+- **One script for both packages.** `release-passport.toml` holds what differs: name, namespace,
+  environment, the files with their place of publication, the command that tests them and the
+  pattern for the keys. [tools-js](https://github.com/openintentschema/tools-js) has its own and
+  runs this script from a release tag, with the intent and its approval from `.ois/` here. The
+  intent therefore states only what both validators do. Records of a run have the namespace of
+  the package, because `release-workflow@<version>` would otherwise name two actors.
+- **A result for every criterion.** Without one there is no passport: the names of the tests or the
+  pattern changed.
 - **What is released** is `SHA256SUMS`, a build with wheel and sdist as inputs, so that one
   release decision covers both files (R16). They are the subjects of the statement.
 - **Who decides.** The maintainer, by approving the environment `pypi`; the pipeline records it.
@@ -507,7 +520,8 @@ the passport states is true, also what looks modest.
   compares it with what `passport` built. A GitHub release is immutable once published, so it is
   drafted first.
 - **Readable without tools.** The signed file is encoded, so `check` writes the release text from the
-  passport it has just verified: a table of who did what. It is an artifact of its own and not an
+  passport it has just verified: a table of who did what, and each requirement with its result and
+  links to the code and the test. It is an artifact of its own and not an
   asset of the release. When code and tests were written is left out, because their records only say
   when they were recorded. The job summary shows the same, also in a rehearsal.
 - **Rehearsal.** Started by hand, the workflow runs up to `check` with the environment `rehearsal`
