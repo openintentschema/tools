@@ -10,22 +10,25 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from xml.etree.ElementTree import ParseError
 
-from ois_tools import records
+from ois_tools import passports, records
 from ois_tools.authoring import files, load
+from ois_tools.document import Signers
 from ois_tools.formats import JUnitReport
 from ois_tools.junit import record_run
-from ois_tools.passports import collect
+from ois_tools.passports import Release, collect
+from ois_tools.signing import load_private_key, sign
 
 Record = dict[str, Any]
 
 NAMESPACE = "https://openintentschema.io/records/tools"
+APPROVER = f"{NAMESPACE}/actors/maintainer-7d31"
 ISSUER = "https://token.actions.githubusercontent.com"
 EXTENSION = "io.openintentschema.tools"
 CONFORMANCE = "tests/test_fixtures.py"
@@ -157,6 +160,66 @@ def release_build(found: Iterable[Record]) -> Record:
     return released[0]
 
 
+def approval(
+    approvals: list[Any], jobs: Mapping[str, Any], *, job: str, environment: str, approver: str
+) -> dict[str, str]:
+    """What GitHub says about the review of `environment` by the login `approver`, without any
+    login. GitHub reports no time, so the start of the approved job stands for it."""
+    if not approver:
+        raise ReleaseError("RELEASE_APPROVER is not set, so no approval can be recognised")
+    for entry in approvals:
+        if (
+            entry["state"] == "approved"
+            and entry["user"]["login"].lower() == approver.lower()
+            and environment in [reviewed["name"] for reviewed in entry["environments"]]
+        ):
+            break
+    else:
+        raise ReleaseError(f"no approval of the environment {environment} by the expected person")
+    started = [entry["started_at"] for entry in jobs["jobs"] if entry["name"] == job]
+    if len(started) != 1 or not started[0]:
+        raise ReleaseError(f"the run has no started job {job!r}")
+    return {"environment": environment, "state": "approved", "decidedAt": started[0]}
+
+
+def passport(bundle: Record, sums: str, approved: Mapping[str, str], goal: Target) -> Record:
+    """The passport for the files `sums` lists, not yet signed, with the approval as the release
+    decision."""
+    if (approved["environment"], approved["state"]) != (goal.environment, "approved"):
+        raise ReleaseError(
+            f"{approved['environment']} was {approved['state']}, but this run needs the approval "
+            f"of {goal.environment}"
+        )
+    found = bundle["records"]
+    released = release_build(found)
+    if hashlib.sha256(sums.encode()).hexdigest() != released["digest"]["sha256"]:
+        raise ReleaseError("SHA256SUMS is not the file the evidence was recorded for")
+    parts = {r["digest"]["sha256"]: r["id"] for r in found if r["id"] in released["inputs"]}
+    subjects = [
+        f"{name}={parts[digest]}" for digest, name in (line.split() for line in sums.splitlines())
+    ]
+    decision = records.decision(
+        gate="release",
+        subject=released["id"],
+        outcome="approved",
+        decided_by=APPROVER,
+        decided_at=datetime.fromisoformat(approved["decidedAt"]),
+        rationale=f"Approved as required reviewer of the environment {goal.environment}; "
+        "decidedAt is the start of the approved job.",
+        records=found,
+        namespace=NAMESPACE,
+    )
+    return passports.build(
+        [*found, decision],
+        release=Release("ois-tools", goal.version, goal.location),
+        build=released["id"],
+        subjects=subjects,
+        issued_by=released["producedBy"],
+        issued_at=datetime.now(UTC),
+        signers=Signers(identities=frozenset({(ISSUER, goal.identity)})),
+    )
+
+
 def conformance_tests(report: Path) -> bool:
     command = [sys.executable, "-m", "pytest", "-q", CONFORMANCE, "--junitxml", str(report)]
     return subprocess.run(command).returncode == 0
@@ -174,6 +237,22 @@ def main(argv: list[str] | None = None) -> int:
     tested.add_argument("--dist", type=Path, required=True)
     tested.add_argument("--output", type=Path, required=True, help="the bundle")
     tested.set_defaults(handle=_evidence)
+
+    reviewed = commands.add_parser("approval", help="read the approval of this run")
+    reviewed.add_argument("--approvals", type=Path, required=True, help="GitHub's answer")
+    reviewed.add_argument("--jobs", type=Path, required=True, help="GitHub's answer")
+    reviewed.add_argument("--job", required=True, help="name of the approved job")
+    reviewed.add_argument("--environment", required=True)
+    reviewed.add_argument("--output", type=Path, required=True)
+    reviewed.set_defaults(handle=_approval)
+
+    built = commands.add_parser("passport", parents=[run], help="build the passport")
+    built.add_argument("--records", type=Path, required=True, help="the bundle of `evidence`")
+    built.add_argument("--approval", type=Path, required=True, help="the output of `approval`")
+    built.add_argument("--output", type=Path, required=True, help="the in-toto statement")
+    built.add_argument("--predicate", type=Path, required=True, help="its predicate, to attest")
+    built.add_argument("--sign", type=Path, metavar="KEY", help="sign with a key, to try it out")
+    built.set_defaults(handle=_passport)
 
     args = parser.parse_args(argv)
     try:
@@ -195,6 +274,22 @@ def _evidence(args: argparse.Namespace) -> None:
     bundle, _ = evidence(Path(), args.dist, _target(args), run_suite)
     _write(args.output, bundle)
     _output("build", release_build(bundle["records"])["id"])
+
+
+def _approval(args: argparse.Namespace) -> None:
+    approver = os.environ.get("RELEASE_APPROVER", "")
+    approvals, jobs = _read(args.approvals), _read(args.jobs)
+    found = approval(approvals, jobs, job=args.job, environment=args.environment, approver=approver)
+    _write(args.output, found)
+
+
+def _passport(args: argparse.Namespace) -> None:
+    sums = args.sums.read_text(encoding="utf-8")
+    statement = passport(_read(args.records), sums, _read(args.approval), _target(args))
+    _write(args.predicate, statement["predicate"])
+    if args.sign:
+        statement = sign(statement, load_private_key(args.sign.read_bytes()))
+    _write(args.output, statement)
 
 
 def _target(args: argparse.Namespace) -> Target:
@@ -219,6 +314,10 @@ def _output(name: str, value: str) -> None:
     if path := os.environ.get("GITHUB_OUTPUT"):
         with Path(path).open("a", encoding="utf-8") as output:
             output.write(f"{name}={value}\n")
+
+
+def _read(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _write(path: Path, document: Record) -> None:

@@ -1,6 +1,8 @@
-"""The script that records a release: conformance results as evidence for the approved intent."""
+"""The script that records a release: conformance results as evidence for the approved intent, the
+approval of the maintainer as release decision, and the passport."""
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -10,10 +12,20 @@ from typing import Any
 
 import pytest
 import release_passport
-from release_passport import ReleaseError, checksums, evidence, main, release_build, target
+from release_passport import (
+    ReleaseError,
+    approval,
+    checksums,
+    evidence,
+    main,
+    passport,
+    release_build,
+    target,
+)
 from test_fixtures import IMPLEMENTED
 
 from ois_tools import validate
+from ois_tools.signing import generate_key, load_public_key, open_envelope
 
 ROOT = Path(__file__).parent.parent
 TAG = "openintentschema/tools/.github/workflows/release.yml@refs/tags/v0.19.1"
@@ -50,7 +62,9 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A checkout of this project: its records, its settings and the conformance tests."""
     root = tmp_path_factory.mktemp("tools")
     shutil.copytree(ROOT / ".ois", root / ".ois")
-    shutil.copy(ROOT / "pyproject.toml", root)
+    settings = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    settings = re.sub(r'^version = ".*"$', 'version = "0.19.1"', settings, count=1, flags=re.M)
+    (root / "pyproject.toml").write_text(settings, encoding="utf-8")
     (root / "tests").mkdir()
     shutil.copy(ROOT / "tests" / "test_fixtures.py", root / "tests")
     for command in (
@@ -243,3 +257,143 @@ def test_files_that_differ_from_the_checksums_are_refused(
     assert run_evidence(job, dist) == 1
     assert "differ" in capsys.readouterr().err
     assert not (job / "bundle.json").exists()
+
+
+# --- approval ---------------------------------------------------------------------------------
+
+
+def reviewed(login: str = "someone", state: str = "approved", environment: str = "pypi") -> Any:
+    """An entry of GitHub's list of the approvals of a run."""
+    return {
+        "state": state,
+        "comment": "",
+        "environments": [{"id": 1, "name": environment}],
+        "user": {"login": login, "id": 1},
+    }
+
+
+JOBS = {
+    "total_count": 2,
+    "jobs": [
+        {"name": "Build", "started_at": "2026-12-30T16:01:02Z"},
+        {"name": "Publish", "started_at": "2026-12-30T16:06:55Z"},
+    ],
+}
+GRANTED = {"environment": "pypi", "state": "approved", "decidedAt": "2026-12-30T16:06:55Z"}
+
+
+def test_the_approval_of_the_expected_person_counts_with_the_start_of_the_job() -> None:
+    approvals = [reviewed(environment="other"), reviewed()]
+    found = approval(approvals, JOBS, job="Publish", environment="pypi", approver="Someone")
+    assert found == GRANTED  # a login is compared without case and not passed on
+
+
+@pytest.mark.parametrize(
+    "approvals",
+    [
+        [],
+        [reviewed(state="rejected")],
+        [reviewed(login="somebody-else")],
+        [reviewed(environment="rehearsal")],
+    ],
+    ids=["none", "rejected", "by another", "for another environment"],
+)
+def test_without_that_approval_there_is_none(approvals: list[Any]) -> None:
+    with pytest.raises(ReleaseError, match="no approval") as error:
+        approval(approvals, JOBS, job="Publish", environment="pypi", approver="someone")
+    assert "some" not in str(error.value).lower()
+
+
+def test_an_unknown_approver_is_refused() -> None:
+    with pytest.raises(ReleaseError, match="RELEASE_APPROVER"):
+        approval([reviewed(login="")], JOBS, job="Publish", environment="pypi", approver="")
+
+
+def test_a_job_that_did_not_start_gives_no_time() -> None:
+    with pytest.raises(ReleaseError, match="Release"):
+        approval([reviewed()], JOBS, job="Release", environment="pypi", approver="someone")
+
+
+@pytest.mark.parametrize(("login", "status"), [("someone", 0), ("somebody-else", 1)])
+def test_the_command_never_prints_a_login(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    login: str,
+    status: int,
+) -> None:
+    monkeypatch.setenv("RELEASE_APPROVER", "someone")
+    (tmp_path / "approvals").write_text(json.dumps([reviewed(login=login)]))
+    (tmp_path / "jobs").write_text(json.dumps(JOBS))
+    files = ["--approvals", str(tmp_path / "approvals"), "--jobs", str(tmp_path / "jobs")]
+    files += ["--output", str(tmp_path / "approval.json")]
+    assert main(["approval", *files, "--job", "Publish", "--environment", "pypi"]) == status
+    written = (tmp_path / "approval.json").read_text() if status == 0 else ""
+    assert (tmp_path / "approval.json").exists() == (status == 0)
+    printed = capsys.readouterr()
+    assert "some" not in (printed.out + printed.err + written).lower()
+
+
+# --- passport ---------------------------------------------------------------------------------
+
+
+def test_the_passport_conforms_and_declares_a_coverage_of_zero(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    result = passport(recorded, checksums(dist), GRANTED, RELEASE)
+    assert [(r.rule, r.level) for r in validate(result).reports] == [("R21", "info")]  # unsigned
+    declared = {m["name"]: m["value"] for m in result["predicate"]["assessments"]}
+    assert declared["intentCoverage"] == 0
+    assert result["subject"] == [
+        {"name": name, "digest": {"sha256": digest}}
+        for digest, name in (line.split() for line in checksums(dist).splitlines())
+    ]
+    assert result["predicate"]["release"] == {
+        "name": "ois-tools",
+        "version": "0.19.1",
+        "location": RELEASE.location,
+    }
+
+
+def test_the_decision_is_the_maintainers_and_says_how_it_was_dated(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    result = passport(recorded, checksums(dist), GRANTED, RELEASE)["predicate"]
+    [decision] = [r for r in result["records"] if r.get("gate") == "release"]
+    assert decision["subject"] == release_build(recorded["records"])["id"]
+    assert decision["decidedBy"].endswith("/actors/maintainer-7d31")
+    assert decision["decidedAt"] == "2026-12-30T16:06:55Z"
+    assert "environment pypi" in decision["rationale"]
+    assert "decidedAt is the start of the approved job" in decision["rationale"]
+
+
+def test_files_other_than_the_recorded_ones_are_refused(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    with pytest.raises(ReleaseError, match="SHA256SUMS"):
+        passport(recorded, checksums(dist).replace("ba59", "0000"), GRANTED, RELEASE)
+
+
+def test_an_approval_of_the_rehearsal_does_not_release(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    rehearsed = GRANTED | {"environment": "rehearsal"}
+    with pytest.raises(ReleaseError, match="rehearsal"):
+        passport(recorded, checksums(dist), rehearsed, RELEASE)
+
+
+def test_the_command_writes_the_passport_its_predicate_and_a_trial_signature(
+    job: Path, dist: Path, recorded: dict[str, Any]
+) -> None:
+    (job / "bundle.json").write_text(json.dumps(recorded))
+    (job / "approval.json").write_text(json.dumps(GRANTED))
+    private, public, _ = generate_key()
+    (job / "key.pem").write_bytes(private)
+    files = ["--records", "bundle.json", "--sums", "SHA256SUMS", "--approval", "approval.json"]
+    files += ["--output", "passport.json", "--predicate", "predicate.json", "--sign", "key.pem"]
+    files = [name if name.startswith("--") else str(job / name) for name in files]
+    assert main(["passport", *files, "--workflow-ref", TAG, "--run", RUN]) == 0
+    signed = json.loads((job / "passport.json").read_text())
+    opened = open_envelope(signed, [load_public_key(public)])
+    assert opened.payload["predicate"] == json.loads((job / "predicate.json").read_text())
+    assert validate(signed, trusted_keys=[load_public_key(public)]).reports == []
