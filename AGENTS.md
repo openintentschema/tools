@@ -61,6 +61,8 @@ uv run scripts/sync_spec.py ../openintentschema # update the copies from a clean
   `docs/architecture.md`.
 - Keep `docs/architecture.md` current with design decisions, `CHANGELOG.md` with user-visible
   changes, and the README and the website guides with every changed command.
+- Changelog: one short line per change that a user notices, at most three or four per version, no
+  reasons and no internals; breaking changes marked **Breaking**.
 - English everywhere; rule IDs and levels exactly as in the specification.
 - Newest released versions of Python, libraries, tools and GitHub Actions, looked up rather than
   remembered; Actions pinned to a commit SHA with the version as a comment; no update bots.
