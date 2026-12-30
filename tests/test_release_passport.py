@@ -1,0 +1,407 @@
+"""The script that records a release: conformance results as evidence for the approved intent, the
+approval of the maintainer as release decision, and the passport."""
+
+import json
+import re
+import shutil
+import subprocess
+import tomllib
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+import release_passport
+from release_passport import (
+    ReleaseError,
+    approval,
+    checksums,
+    evidence,
+    main,
+    passport,
+    release_build,
+    target,
+)
+from test_fixtures import IMPLEMENTED
+
+from ois_tools import validate
+from ois_tools.signing import generate_key, load_public_key, open_envelope
+
+ROOT = Path(__file__).parent.parent
+TAG = "openintentschema/tools/.github/workflows/release.yml@refs/tags/v0.19.1"
+RUN = "https://github.com/openintentschema/tools/actions/runs/1"
+WHEEL, SDIST = "ois_tools-0.19.1-py3-none-any.whl", "ois_tools-0.19.1.tar.gz"
+RELEASE = target("0.19.1", TAG, RUN)
+REHEARSAL = target("0.19.1", TAG.replace("tags/v0.19.1", "heads/main"), RUN)
+CORE = sorted(rule for rule in IMPLEMENTED if "/" not in rule)
+
+Suite = Callable[[Path], bool]
+
+
+def suite(*failing: str) -> Suite:
+    """A run of the conformance tests, with one invalid fixture per rule and a valid one."""
+
+    def run(report: Path) -> bool:
+        names = {rule: f"test_fixture[invalid/{rule}/a.json]" for rule in CORE}
+        names["valid"] = "test_fixture[valid/a.json]"
+        cases = "".join(
+            f'<testcase classname="tests.test_fixtures" name="{name}">'
+            + ("<failure/>" if key in failing else "")
+            + "</testcase>"
+            for key, name in names.items()
+        )
+        now = datetime.now(UTC).isoformat()
+        report.write_text(f'<testsuite name="pytest" timestamp="{now}">{cases}</testsuite>')
+        return not failing
+
+    return run
+
+
+@pytest.fixture(scope="module")
+def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A checkout of this project: its records, its settings and the conformance tests."""
+    root = tmp_path_factory.mktemp("tools")
+    shutil.copytree(ROOT / ".ois", root / ".ois")
+    settings = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    settings = re.sub(r'^version = ".*"$', 'version = "0.19.1"', settings, count=1, flags=re.M)
+    (root / "pyproject.toml").write_text(settings, encoding="utf-8")
+    (root / "tests").mkdir()
+    shutil.copy(ROOT / "tests" / "test_fixtures.py", root / "tests")
+    for command in (
+        ["init", "-q"],
+        ["remote", "add", "origin", "https://github.com/openintentschema/tools.git"],
+        ["add", "."],
+        ["config", "user.name", "t"],
+        ["config", "user.email", "t@example.com"],
+        ["commit", "-q", "--no-gpg-sign", "-m", "t"],
+    ):
+        subprocess.run(["git", "-C", str(root), *command], check=True)
+    return root
+
+
+@pytest.fixture(scope="module")
+def dist(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = tmp_path_factory.mktemp("dist")
+    (folder / WHEEL).write_bytes(b"wheel")
+    (folder / SDIST).write_bytes(b"sdist")
+    return folder
+
+
+@pytest.fixture(scope="module")
+def recorded(repo: Path, dist: Path) -> dict[str, Any]:
+    bundle, passed = evidence(repo, dist, RELEASE, suite())
+    assert passed
+    return bundle
+
+
+def of(bundle: dict[str, Any], type_: str, kind: str | None = None) -> list[dict[str, Any]]:
+    found = [r for r in bundle["records"] if r["type"] == type_]
+    return [r for r in found if kind is None or r["kind"] == kind]
+
+
+# --- target ---------------------------------------------------------------------------------
+
+
+def test_a_run_at_the_tag_is_a_release() -> None:
+    assert (RELEASE.version, RELEASE.environment) == ("0.19.1", "pypi")
+    assert RELEASE.identity == f"https://github.com/{TAG}"
+    assert RELEASE.location == (
+        "https://github.com/openintentschema/tools/releases/download/v0.19.1/SHA256SUMS"
+    )
+
+
+def test_any_other_run_is_a_rehearsal() -> None:
+    assert (REHEARSAL.version, REHEARSAL.environment) == ("0.19.1+rehearsal", "rehearsal")
+    assert REHEARSAL.location == RUN
+    other_tag = target("0.19.1", TAG.replace("0.19.1", "0.19.2"), RUN)
+    branch = target("0.19.1", TAG.replace("tags/", "heads/"), RUN)
+    assert other_tag.environment == branch.environment == "rehearsal"
+
+
+# --- evidence -------------------------------------------------------------------------------
+
+
+def test_the_checksums_are_those_of_sha256sum(dist: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "dist"
+    shutil.copytree(dist, folder)
+    (folder / ".gitignore").write_text("*")  # `uv build` writes one
+    assert checksums(folder) == (
+        f"ba59926159d2aa256eb8739b8da7e2b574b960e1202c6d624cbe981cef996c91  {WHEEL}\n"
+        f"714772a9f82b2aeb4fa5f7092d00fe4ac4c9cdeb6800840b6ed39ea64c4d785a  {SDIST}\n"
+    )
+
+
+def test_a_dist_without_one_wheel_and_one_sdist_is_refused(repo: Path, tmp_path: Path) -> None:
+    (tmp_path / WHEEL).write_bytes(b"wheel")
+    with pytest.raises(ReleaseError, match="one wheel and one sdist"):
+        evidence(repo, tmp_path, RELEASE, suite())
+
+
+def test_the_bundle_conforms_and_has_one_result_per_criterion(recorded: dict[str, Any]) -> None:
+    assert validate(recorded).reports == []
+    found = of(recorded, "evidence")
+    assert len(found) == 22 == len({r["criterion"] for r in found})
+    assert {r["derivedFrom"] for r in found} == {"unknown"}
+    assert {r["run"] for r in found} == {RUN}
+
+
+def test_the_released_build_lists_the_files_and_the_evidence_is_about_the_wheel(
+    recorded: dict[str, Any],
+) -> None:
+    released = release_build(recorded["records"])
+    parts = {r["id"]: r for r in of(recorded, "artifact", "build")}
+    assert released["location"] == RELEASE.location
+    names = [parts[i]["location"] for i in released["inputs"]]
+    assert names == [f"pkg:pypi/ois-tools@0.19.1?file_name={name}" for name in (WHEEL, SDIST)]
+    assert {r["subject"] for r in of(recorded, "evidence")} == {released["inputs"][0]}
+    [workflow] = [r for r in of(recorded, "actor", "tool") if "identity" in r]
+    assert workflow["identity"] == {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "subject": RELEASE.identity,
+    }
+    assert {r["producedBy"] for r in parts.values()} == {f"{workflow['id']}@0.19.1"}
+
+
+def test_the_results_are_later_than_the_build(recorded: dict[str, Any]) -> None:
+    built = max(r["createdAt"] for r in of(recorded, "artifact", "build"))
+    assert min(r["observedAt"] for r in of(recorded, "evidence")) > built
+
+
+def test_code_and_test_name_their_producer_models_and_authorship(recorded: dict[str, Any]) -> None:
+    settings = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["release-passport"]
+    [code], [test] = of(recorded, "artifact", "code"), of(recorded, "artifact", "test")
+    for artifact in (code, test):
+        assert artifact["producedBy"] == settings["producer"]
+        assert artifact["models"] == settings["models"]
+        assert artifact["extensions"] == {
+            "io.openintentschema.tools": {"authorship": settings["authorship"]}
+        }
+
+
+def test_a_rehearsal_cannot_pass_for_a_release(repo: Path, dist: Path) -> None:
+    bundle, _ = evidence(repo, dist, REHEARSAL, suite())
+    locations = {r["location"] for r in of(bundle, "artifact", "build")}
+    assert locations == {RUN}
+
+
+def test_a_failing_test_is_recorded_and_reported(repo: Path, dist: Path) -> None:
+    bundle, passed = evidence(repo, dist, RELEASE, suite("R5"))
+    assert not passed
+    failed = [r["criterion"] for r in of(bundle, "evidence") if r["result"] == "fail"]
+    assert [c.rpartition("#")[2] for c in failed] == ["R5"]
+
+
+def test_a_rule_without_a_criterion_is_refused(repo: Path, dist: Path) -> None:
+    def newer(report: Path) -> bool:
+        suite()(report)
+        report.write_text(report.read_text().replace("invalid/R5/", "invalid/R99/"))
+        return True
+
+    with pytest.raises(ReleaseError, match="R99 is not a criterion"):
+        evidence(repo, dist, RELEASE, newer)
+
+
+def test_a_suite_that_wrote_no_report_counts_as_failed(repo: Path, dist: Path) -> None:
+    bundle, passed = evidence(repo, dist, RELEASE, lambda report: False)
+    assert not passed
+    assert of(bundle, "evidence") == []
+
+
+# --- the command `evidence` -------------------------------------------------------------------
+
+
+@pytest.fixture
+def job(repo: Path, dist: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder of a workflow job that has checked out the repository."""
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    (tmp_path / "SHA256SUMS").write_text(checksums(dist))
+    return tmp_path
+
+
+def run_evidence(job: Path, dist: Path) -> int:
+    files = ["--dist", str(dist), "--sums", str(job / "SHA256SUMS")]
+    files += ["--output", str(job / "bundle.json")]
+    return main(["evidence", *files, "--workflow-ref", TAG, "--run", RUN])
+
+
+@pytest.mark.parametrize(("failing", "word"), [((), "passed"), (("R5",), "failed")])
+def test_the_command_passes_on_the_outcome_and_the_build(
+    job: Path, dist: Path, monkeypatch: pytest.MonkeyPatch, failing: tuple[str, ...], word: str
+) -> None:
+    monkeypatch.setattr(release_passport, "conformance_tests", suite(*failing))
+    assert run_evidence(job, dist) == 0  # the workflow decides what a failure means
+    bundle = json.loads((job / "bundle.json").read_text())
+    build = release_build(bundle["records"])["id"]
+    assert (job / "output").read_text() == f"conformance={word}\nbuild={build}\n"
+
+
+def test_the_outcome_is_known_even_if_recording_fails(
+    job: Path, dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(report: Path) -> bool:
+        report.write_text("no XML")
+        return True
+
+    monkeypatch.setattr(release_passport, "conformance_tests", broken)
+    assert run_evidence(job, dist) == 1
+    assert (job / "output").read_text() == "conformance=passed\n"
+    assert not (job / "bundle.json").exists()
+
+
+def test_files_that_differ_from_the_checksums_are_refused(
+    job: Path, dist: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(release_passport, "conformance_tests", suite())
+    (job / "SHA256SUMS").write_text(checksums(dist).replace("ba59", "0000"))
+    assert run_evidence(job, dist) == 1
+    assert "differ" in capsys.readouterr().err
+    assert not (job / "bundle.json").exists()
+    assert (job / "output").read_text() == "conformance=passed\n"  # the tests ran all the same
+
+
+# --- approval ---------------------------------------------------------------------------------
+
+
+def reviewed(login: str = "someone", state: str = "approved", environment: str = "pypi") -> Any:
+    """An entry of GitHub's list of the approvals of a run."""
+    return {
+        "state": state,
+        "comment": "",
+        "environments": [{"id": 1, "name": environment}],
+        "user": {"login": login, "id": 1},
+    }
+
+
+JOBS = {
+    "total_count": 2,
+    "jobs": [
+        {"name": "Build", "started_at": "2026-12-30T16:01:02Z"},
+        {"name": "Publish", "started_at": "2026-12-30T16:06:55Z"},
+    ],
+}
+GRANTED = {"environment": "pypi", "state": "approved", "decidedAt": "2026-12-30T16:06:55Z"}
+
+
+def test_the_approval_of_the_expected_person_counts_with_the_start_of_the_job() -> None:
+    approvals = [reviewed(environment="other"), reviewed()]
+    found = approval(approvals, JOBS, job="Publish", environment="pypi", approver="Someone")
+    assert found == GRANTED  # a login is compared without case and not passed on
+
+
+@pytest.mark.parametrize(
+    "approvals",
+    [
+        [],
+        [reviewed(state="rejected")],
+        [reviewed(login="somebody-else")],
+        [reviewed(environment="rehearsal")],
+    ],
+    ids=["none", "rejected", "by another", "for another environment"],
+)
+def test_without_that_approval_there_is_none(approvals: list[Any]) -> None:
+    with pytest.raises(ReleaseError, match="no approval") as error:
+        approval(approvals, JOBS, job="Publish", environment="pypi", approver="someone")
+    assert "some" not in str(error.value).lower()
+
+
+def test_an_unknown_approver_is_refused() -> None:
+    with pytest.raises(ReleaseError, match="RELEASE_APPROVER"):
+        approval([reviewed(login="")], JOBS, job="Publish", environment="pypi", approver="")
+
+
+def test_a_job_that_did_not_start_gives_no_time() -> None:
+    with pytest.raises(ReleaseError, match="Release"):
+        approval([reviewed()], JOBS, job="Release", environment="pypi", approver="someone")
+
+
+@pytest.mark.parametrize(("login", "status"), [("someone", 0), ("somebody-else", 1)])
+def test_the_command_never_prints_a_login(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    login: str,
+    status: int,
+) -> None:
+    monkeypatch.setenv("RELEASE_APPROVER", "someone")
+    (tmp_path / "approvals").write_text(json.dumps([reviewed(login=login)]))
+    (tmp_path / "jobs").write_text(json.dumps(JOBS))
+    files = ["--approvals", str(tmp_path / "approvals"), "--jobs", str(tmp_path / "jobs")]
+    files += ["--output", str(tmp_path / "approval.json")]
+    assert main(["approval", *files, "--job", "Publish", "--environment", "pypi"]) == status
+    written = (tmp_path / "approval.json").read_text() if status == 0 else ""
+    assert (tmp_path / "approval.json").exists() == (status == 0)
+    printed = capsys.readouterr()
+    assert "some" not in (printed.out + printed.err + written).lower()
+
+
+# --- passport ---------------------------------------------------------------------------------
+
+
+def reported(document: dict[str, Any], **trusted: Any) -> set[tuple[str, str]]:
+    """The reports without R13: an open finding in `.ois/` is stated, not an error."""
+    found = {(r.rule, str(r.level)) for r in validate(document, **trusted).reports}
+    return found - {("R13", "warning")}
+
+
+def test_the_passport_conforms_and_declares_a_coverage_of_zero(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    result = passport(recorded, checksums(dist), GRANTED, RELEASE)
+    assert reported(result) == {("R21", "info")}  # not signed yet
+    declared = {m["name"]: m["value"] for m in result["predicate"]["assessments"]}
+    assert declared["intentCoverage"] == 0
+    assert result["subject"] == [
+        {"name": name, "digest": {"sha256": digest}}
+        for digest, name in (line.split() for line in checksums(dist).splitlines())
+    ]
+    assert result["predicate"]["release"] == {
+        "name": "ois-tools",
+        "version": "0.19.1",
+        "location": RELEASE.location,
+    }
+
+
+def test_the_decision_is_the_maintainers_and_says_how_it_was_dated(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    result = passport(recorded, checksums(dist), GRANTED, RELEASE)["predicate"]
+    [decision] = [r for r in result["records"] if r.get("gate") == "release"]
+    assert decision["subject"] == release_build(recorded["records"])["id"]
+    assert decision["decidedBy"].endswith("/actors/maintainer-7d31")
+    assert decision["decidedAt"] == "2026-12-30T16:06:55Z"
+    assert "environment pypi" in decision["rationale"]
+    assert "decidedAt is the start of the approved job" in decision["rationale"]
+
+
+def test_files_other_than_the_recorded_ones_are_refused(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    with pytest.raises(ReleaseError, match="SHA256SUMS"):
+        passport(recorded, checksums(dist).replace("ba59", "0000"), GRANTED, RELEASE)
+
+
+def test_an_approval_of_the_rehearsal_does_not_release(
+    recorded: dict[str, Any], dist: Path
+) -> None:
+    rehearsed = GRANTED | {"environment": "rehearsal"}
+    with pytest.raises(ReleaseError, match="rehearsal"):
+        passport(recorded, checksums(dist), rehearsed, RELEASE)
+
+
+def test_the_command_writes_the_passport_its_predicate_and_a_trial_signature(
+    job: Path, dist: Path, recorded: dict[str, Any]
+) -> None:
+    (job / "bundle.json").write_text(json.dumps(recorded))
+    (job / "approval.json").write_text(json.dumps(GRANTED))
+    private, public, _ = generate_key()
+    (job / "key.pem").write_bytes(private)
+    files = ["--records", "bundle.json", "--sums", "SHA256SUMS", "--approval", "approval.json"]
+    files += ["--output", "passport.json", "--predicate", "predicate.json", "--sign", "key.pem"]
+    files = [name if name.startswith("--") else str(job / name) for name in files]
+    assert main(["passport", *files, "--workflow-ref", TAG, "--run", RUN]) == 0
+    signed = json.loads((job / "passport.json").read_text())
+    opened = open_envelope(signed, [load_public_key(public)])
+    assert opened.payload["predicate"] == json.loads((job / "predicate.json").read_text())
+    assert reported(signed, trusted_keys=[load_public_key(public)]) == set()

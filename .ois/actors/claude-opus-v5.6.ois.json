@@ -1,0 +1,10 @@
+{
+  "ois": "0.3",
+  "type": "actor",
+  "id": "https://openintentschema.io/records/tools/actors/claude-opus",
+  "createdAt": "2026-12-30T17:29:27Z",
+  "kind": "model",
+  "name": "Claude Opus",
+  "version": "5.6",
+  "operator": "Anthropic"
+}

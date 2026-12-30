@@ -10,6 +10,8 @@ Thank you for helping to build the reference tools for the Open Intent Schema.
 - A change to what the validator accepts or reports therefore starts there, as an RFC issue.
   Bug fixes, refactoring and tooling can go straight to a pull request here.
 - Nothing in this repository may depend on, name or favour a specific product or vendor.
+  Records under `.ois/` state who produced what, with agent, model and provider, because the
+  specification requires it (R19); that is a fact and no preference.
 - Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Developer Certificate of Origin

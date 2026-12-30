@@ -1,0 +1,10 @@
+{
+  "ois": "0.3",
+  "type": "actor",
+  "id": "https://openintentschema.io/records/tools/actors/claude-fable",
+  "createdAt": "2026-12-30T17:29:26Z",
+  "kind": "model",
+  "name": "Claude Fable",
+  "version": "5.2",
+  "operator": "Anthropic"
+}

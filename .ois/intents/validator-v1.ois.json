@@ -1,0 +1,217 @@
+{
+  "ois": "0.3",
+  "type": "intent",
+  "id": "https://openintentschema.io/records/tools/intents/validator",
+  "createdAt": "2026-12-30T19:02:06Z",
+  "version": 1,
+  "title": "The validator reports what OIS 0.3 requires",
+  "status": "approved",
+  "risk": "medium",
+  "producedBy": "https://openintentschema.io/records/tools/actors/claude-code@2.1.358",
+  "models": [
+    "https://openintentschema.io/records/tools/actors/claude-opus@5.6"
+  ],
+  "criteria": [
+    {
+      "key": "R1",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF an approved intent has no approval that matches its digest, THEN THE validator SHALL report a violation of R1; IF an actor other than a human approved it, an info of R1.",
+      "digest": {
+        "sha256": "e04f4c6cb6511c0d755e6fca3939455d6b216e10cd03021f2f59113c889cfbea"
+      }
+    },
+    {
+      "key": "R2",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a criterion reference names a key the intent version does not have, THEN THE validator SHALL report a violation of R2.",
+      "digest": {
+        "sha256": "a7ba5b470373b917ef63a50b7ed0809ba5c17605e04096864abe6a0b32e492eb"
+      }
+    },
+    {
+      "key": "R3",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF evidence names a test that is not a test artifact, or a subject that is neither code nor a build, THEN THE validator SHALL report a violation of R3.",
+      "digest": {
+        "sha256": "fd85ca9059cb047b0d82bcd9df76f8f039615e3a25da5b5334de016cd16088bc"
+      }
+    },
+    {
+      "key": "R4",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF evidence claims to be derived from the intent, but the context of its test lacks the criterion or includes code, THEN THE validator SHALL report a violation of R4.",
+      "digest": {
+        "sha256": "def017f2b4acab2b4effba6f57732e487f6f3ba3ec838e8070f428581e099323"
+      }
+    },
+    {
+      "key": "R5",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF evidence claims to be derived from the intent, but test and subject have the same producer in any version, THEN THE validator SHALL report a violation of R5.",
+      "digest": {
+        "sha256": "388068a7f7bca5e6679215cfa0eea02945def8eca76ba24dd10767ad77199115"
+      }
+    },
+    {
+      "key": "R8",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "WHEN evidence lists a dataset classified as production, THE validator SHALL report a warning of R8.",
+      "digest": {
+        "sha256": "513d7663cb2dda15bd785a5c02e1ba1dd22bf97e5f088f83178f72d0cd073785"
+      }
+    },
+    {
+      "key": "R9",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "WHEN an actor other than a human made a waiver, THE validator SHALL report an info of R9.",
+      "digest": {
+        "sha256": "26bc1413430913b727640b153097c851609241be09f78952cf4e24968b88f738"
+      }
+    },
+    {
+      "key": "R10",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a reference in a bundle or passport does not resolve to exactly one record, or two records with the same id differ, THEN THE validator SHALL report a violation of R10.",
+      "digest": {
+        "sha256": "6fe075153951263b2308459c761a63caacb6d596faf549f911bbc17415dbeb9a"
+      }
+    },
+    {
+      "key": "R11",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF an evidence revocation has a subject that is not evidence, THEN THE validator SHALL report a violation of R11.",
+      "digest": {
+        "sha256": "c1a354a9403cc782fa8f2dc3d0525dc126fd5557bc33fb135f54368499fdfd2c"
+      }
+    },
+    {
+      "key": "R12",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "WHEN a context was not recorded by another actor who signed the document, THE validator SHALL report a warning of R12.",
+      "digest": {
+        "sha256": "3fd0c86cc5c541b86f95e4736278df7472c6fbef6b3fe2e4cec2ef57bdbb750f"
+      }
+    },
+    {
+      "key": "R13",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "WHEN a passport lists an intent with an open finding of high or critical severity, THE validator SHALL report a warning of R13.",
+      "digest": {
+        "sha256": "7296af71003e2fe0d03c52c495ea3bf0a450ced80eddd8feb6a0b2b19ab41a88"
+      }
+    },
+    {
+      "key": "R14",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF two findings supersede the same finding, THEN THE validator SHALL report a violation of R14.",
+      "digest": {
+        "sha256": "2dff14ed1ab31e3f047ba35af90c55f8bf013c3c33d65ed2046f0e487ecc1d31"
+      }
+    },
+    {
+      "key": "R15",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a passport lists an intent version that is not approved or is withdrawn, THEN THE validator SHALL report a violation of R15; IF a later approved version exists, an info of R15.",
+      "digest": {
+        "sha256": "272ac6e5787cfe1cd75297196ab847b8fbcb06117e78322446d803e06e01feae"
+      }
+    },
+    {
+      "key": "R16",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF no approved or passed release decision covers every subject of a passport, THEN THE validator SHALL report a violation of R16.",
+      "digest": {
+        "sha256": "9df9d9af95a57e274991f9fb70cb168b15c3b4fa2fedaf6dc22f1c6d71a1d2a7"
+      }
+    },
+    {
+      "key": "R17",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF the digest of an intent or a criterion differs from the computed one, THEN THE validator SHALL report a violation of R17.",
+      "digest": {
+        "sha256": "6acc5826330862cfe2866f8a83dae9565101dda47cbcaa0a47c694a228e0a734"
+      }
+    },
+    {
+      "key": "R18",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a decision goes beyond the delegation it rests on, or a delegation or its revocation is malformed, THEN THE validator SHALL report a violation of R18; IF an actor other than a human delegated or revoked, an info of R18.",
+      "digest": {
+        "sha256": "547240ba4313bef25e02ce3b66c2adf83e8d982cf77fba3e06dec3d2e80e5e47"
+      }
+    },
+    {
+      "key": "R19",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF an artifact or a decision of an agent names no model, or an entry of models is not a model, THEN THE validator SHALL report a violation of R19.",
+      "digest": {
+        "sha256": "2f4ef67ee77be2bf61ccb527bc79006747d625dd6bb7d1c783fb32d94e97b77e"
+      }
+    },
+    {
+      "key": "R20",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a criterion restates one with another key, kind or target, of another intent or of a later version, THEN THE validator SHALL report a violation of R20; IF it restates an equal criterion, an info of R20.",
+      "digest": {
+        "sha256": "dc0b827b2680c924cbb302a9ab15af5007ef8df590baa466c4a2be88490771de"
+      }
+    },
+    {
+      "key": "R21",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a passport declares a coverage under the reference method that its records do not show, THEN THE validator SHALL report a violation of R21.",
+      "digest": {
+        "sha256": "35e1c702bc8d7a6ee0c056608ba7cbf623b77b3d429547160fe17c8fb1c821fe"
+      }
+    },
+    {
+      "key": "schema",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a document does not match the JSON Schema of OIS 0.3, THEN THE validator SHALL report a violation of schema.",
+      "digest": {
+        "sha256": "91d102b06a27b1af4c3efa93f01fd85ee682bc6da6e8b49f761522b9b7e8fa3f"
+      }
+    },
+    {
+      "key": "signature",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "IF a signed document has no signature, a wrong payload type or a signature that does not verify, THEN THE validator SHALL report a violation of signature.",
+      "digest": {
+        "sha256": "8d422ab4c9a480217bd9f293c2a3d9e030f84329e2ed6db4ba3d8f3297d751d7"
+      }
+    },
+    {
+      "key": "valid",
+      "notation": "ears",
+      "kind": "functional",
+      "statement": "WHEN a document conforms to OIS 0.3, THE validator SHALL report no violation.",
+      "digest": {
+        "sha256": "a832b3864fe6a767ed72b355365ed1f28b8a20756df7fbf708841c4d1da724ef"
+      }
+    }
+  ],
+  "digest": {
+    "sha256": "03a63c56b07e728af020a1838a00292304dd36594a5f91b661d7b909c46e4857"
+  }
+}

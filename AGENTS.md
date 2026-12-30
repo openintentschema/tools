@@ -16,7 +16,9 @@ usually checked out next to this one as `../openintentschema`. **The validator i
 specification; it never defines it.** What is valid, which rule applies and at which level is
 decided there; `fixtures/README.md` there fixes how each rule is read. If the two disagree, the
 specification wins and a gap is fixed there by RFC, not worked around here. Nothing here may
-depend on, name or favour a product or vendor. A second implementation of the validator, for
+depend on, name or favour a product or vendor. Records under `.ois/` state who produced what,
+with agent, model and provider, because the specification requires it (R19); that is a fact and no
+preference. A second implementation of the validator, for
 Node.js, lives in [openintentschema/tools-js](https://github.com/openintentschema/tools-js); a
 rule change lands in both.
 
@@ -27,6 +29,7 @@ rule change lands in both.
 | `src/ois_tools/` | the package; one module per concern, see [docs/architecture.md](docs/architecture.md) |
 | `tests/` | unit tests per module; `fixtures/` and `examples/` are copies from the specification; `junit/`, `cucumber/`, `measures/` are reports of real runs |
 | `scripts/sync_spec.py`, `spec.lock` | copy schema, examples and fixtures; the specification commit they come from |
+| `.ois/`, `scripts/release_passport.py` | the project's own records and the script that builds the passport of a release from them, see [docs/architecture.md](docs/architecture.md#the-projects-own-passport) |
 | `Dockerfile` | the container image `ghcr.io/openintentschema/ois-tools`, published by `release.yml` |
 | `.github/actions/setup/`, `.gitlab/ci/` | the GitHub Action and the GitLab CI template; their versions follow `pyproject.toml` |
 | `docs/` | [architecture.md](docs/architecture.md) (design decisions), [development.md](docs/development.md) (setup, adding a rule, releases) |
@@ -61,4 +64,6 @@ uv run scripts/sync_spec.py ../openintentschema # update the copies from a clean
 - English everywhere; rule IDs and levels exactly as in the specification.
 - Newest released versions of Python, libraries, tools and GitHub Actions, looked up rather than
   remembered; Actions pinned to a commit SHA with the version as a comment; no update bots.
+- Records in `.ois/` never change: a new agent version, model or intent version is a new record,
+  and only the maintainer approves an intent.
 - Commits: one line, with DCO sign-off: `git commit -s -m "<what changed>"`.

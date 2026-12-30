@@ -42,6 +42,33 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv run scripts/sync_spec.py --check spec
 
+  passport:
+    name: Release passport, signed with a throwaway key
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build and install the wheel as release.yml does
+        env:
+          LC_ALL: C
+        run: |
+          uv build
+          (cd dist && sha256sum -- * > ../SHA256SUMS)
+          uv sync --locked --no-install-project
+          uv pip install --no-deps dist/*.whl
+      - name: Record the conformance tests, then build and sign the passport of a rehearsal
+        run: |
+          run=(--sums SHA256SUMS --workflow-ref "$GITHUB_WORKFLOW_REF"
+            --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          uv run --no-sync python scripts/release_passport.py evidence "${run[@]}" \
+            --dist dist --output ois-bundle.json
+          jq -n '{environment: "rehearsal", state: "approved", decidedAt: (now | todate)}' > approval.json
+          uv run --no-sync ois key generate trial
+          uv run --no-sync python scripts/release_passport.py passport "${run[@]}" \
+            --records ois-bundle.json --approval approval.json --sign trial.key \
+            --output passport.json --predicate predicate.json
+          uv run --no-sync ois validate passport.json --trusted-key trial.pub
+
   image:
     name: Container image
     runs-on: ubuntu-latest

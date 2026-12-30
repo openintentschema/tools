@@ -76,11 +76,47 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
 ## Official packages
 
 Published only as [`ois-tools` on PyPI](https://pypi.org/project/ois-tools/),
-[`ois-tools` on npm](https://www.npmjs.com/package/ois-tools) and
-`ghcr.io/openintentschema/ois-tools`, each built and signed by a workflow of the
-`openintentschema` organization on GitHub. A package under another name or scope is not part of
-the project. How to check where a download was built:
+[`ois-tools` on npm](https://www.npmjs.com/package/ois-tools),
+`ghcr.io/openintentschema/ois-tools` and the
+[releases](https://github.com/openintentschema/tools/releases) of this repository, each built and
+signed by a workflow of the `openintentschema` organization on GitHub. A package under another
+name or scope is not part of the project. How to check where a download was built:
 [Official packages](https://openintentschema.io/develop/tools/#official-packages).
+
+### Verifying a release
+
+From the first version after 0.19.0 on, each
+[GitHub release](https://github.com/openintentschema/tools/releases) carries the wheel and the
+sdist as published on PyPI, `SHA256SUMS` and a signed Quality Passport,
+`ois-tools-<version>.passport.sigstore.json`. The passport states what the validator has to do (an
+approved intent with a criterion per rule), how the conformance tests of this wheel ended, and who
+approved the release.
+
+It declares an intent coverage of 0, and that is meant so: the same agent wrote code and tests, so
+no result counts as independent evidence, although every test passed.
+
+With the files of a release in one folder, [cosign](https://docs.sigstore.dev/cosign/) 3 or later
+checks that the release workflow of this repository signed the passport, at the tag of that
+version and for this file:
+
+```bash
+version=<version>
+cosign verify-blob-attestation ois_tools-$version-py3-none-any.whl \
+  --bundle ois-tools-$version.passport.sigstore.json \
+  --type https://openintentschema.io/passport/v0.3 \
+  --certificate-identity https://github.com/openintentschema/tools/.github/workflows/release.yml@refs/tags/v$version \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+and `ois` checks that it conforms to the specification:
+
+```bash
+uvx --from 'ois-tools[sigstore]' ois trust update --output trusted_root.json
+uvx --from 'ois-tools[sigstore]' ois validate ois-tools-$version.passport.sigstore.json --trusted-root trusted_root.json
+```
+
+Both are needed: `ois validate` accepts a valid signature of any identity and does not say who
+signed.
 
 ## Use in CI
 
