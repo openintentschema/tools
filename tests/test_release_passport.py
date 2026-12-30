@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -21,12 +21,12 @@ from release_passport import (
     main,
     passport,
     release_build,
+    requirements,
     summary,
     target,
 )
-from test_fixtures import IMPLEMENTED
 
-from ois_tools import records, validate
+from ois_tools import intents, records, validate
 from ois_tools.passports import collect
 from ois_tools.signing import generate_key, load_public_key, open_envelope
 
@@ -38,9 +38,23 @@ TOOLS = "https://openintentschema.io/records/tools"
 SETTINGS = tomllib.loads((ROOT / "release-passport.toml").read_text(encoding="utf-8"))
 RELEASE = target(SETTINGS, "0.19.1", TAG, RUN)
 REHEARSAL = target(SETTINGS, "0.19.1", TAG.replace("tags/v0.19.1", "heads/main"), RUN)
-CORE = sorted(rule for rule in IMPLEMENTED if "/" not in rule)
+FIRST = json.loads((ROOT / ".ois/intents/validator-v1.ois.json").read_text(encoding="utf-8"))
+RULES = [c["key"] for c in FIRST["criteria"] if c["key"] != "valid"]
 
 Suite = Callable[..., bool]
+
+
+@pytest.fixture(autouse=True, scope="module")
+def first_intent(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Only the first intent, which never changes, whatever `.ois/` drafts by now."""
+    folder = tmp_path_factory.mktemp("records") / ".ois"
+    shutil.copytree(ROOT / ".ois" / "actors", folder / "actors")
+    for name in ("intents/validator-v1.ois.json", "decisions/validator-v1-approval.ois.json"):
+        (folder / name).parent.mkdir()
+        shutil.copy(ROOT / ".ois" / name, folder / name)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(release_passport, "COMMITTED", folder)
+        yield
 
 
 def suite(*failing: str) -> Suite:
@@ -49,7 +63,7 @@ def suite(*failing: str) -> Suite:
 
     def run(*arguments: Path) -> bool:
         report = arguments[-1]
-        names = {rule: f"test_fixture[invalid/{rule}/a.json]" for rule in CORE}
+        names = {rule: f"test_fixture[invalid/{rule}/a.json]" for rule in RULES}
         names["valid"] = "test_fixture[valid/a.json]"
         cases = "".join(
             f'<testcase classname="tests.test_fixtures" name="{name}">'
@@ -298,6 +312,50 @@ def test_a_suite_that_wrote_no_report_counts_as_failed(repo: Path, dist: Path) -
     bundle, passed = evidence(repo, dist, RELEASE, lambda report: False)
     assert not passed
     assert of(bundle, "evidence") == []
+
+
+@pytest.fixture
+def drafted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The records with a second version of the intent, which asks for one more rule."""
+    folder = tmp_path / ".ois"
+    shutil.copytree(release_passport.COMMITTED, folder)
+    second = intents.next_version(FIRST, created_at=datetime(2026, 12, 30, 20, tzinfo=UTC))
+    second["criteria"].append({**second["criteria"][0], "key": "R99", "statement": "R99 holds."})
+    (folder / "intents" / "validator-v2.ois.json").write_text(json.dumps(second))
+    monkeypatch.setattr(release_passport, "COMMITTED", folder)
+    return folder
+
+
+def with_r99(report: Path) -> bool:
+    suite()(report)
+    more = '<testcase classname="tests.test_fixtures" name="test_fixture[invalid/R99/a.json]"/>'
+    report.write_text(report.read_text().replace("</testsuite>", f"{more}</testsuite>"))
+    return True
+
+
+def test_a_draft_nobody_approved_is_refused(repo: Path, dist: Path, drafted: Path) -> None:
+    with pytest.raises(ReleaseError, match="validator@2"):
+        evidence(repo, dist, RELEASE, with_r99)
+
+
+def test_the_approved_draft_is_what_was_tested(repo: Path, dist: Path, drafted: Path) -> None:
+    approved = requirements(drafted, None)
+    bundle, _ = evidence(repo, dist, RELEASE, with_r99, approved=approved)
+    assert validate(bundle).reports == []
+    found = of(bundle, "evidence")
+    assert len(found) == 23
+    assert {r["criterion"].partition("#")[0] for r in found} == {f"{TOOLS}/intents/validator@2"}
+
+
+def test_only_a_trial_accepts_a_criterion_without_a_result(
+    repo: Path, dist: Path, drafted: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    approved = requirements(drafted, None)
+    with pytest.raises(ReleaseError, match=r"no result for \S+/validator@2#R99$"):
+        evidence(repo, dist, RELEASE, suite(), approved=approved)
+    bundle, _ = evidence(repo, dist, RELEASE, suite(), approved=approved, trial=True)
+    assert len(of(bundle, "evidence")) == 22
+    assert "validator@2#R99" in capsys.readouterr().err
 
 
 NPM = {
@@ -610,6 +668,29 @@ def test_the_command_writes_the_passport_its_predicate_and_a_trial_signature(
     opened = open_envelope(signed, [load_public_key(public)])
     assert opened.payload["predicate"] == json.loads((job / "predicate.json").read_text())
     assert reported(signed, trusted_keys=[load_public_key(public)]) == set()
+
+
+def test_a_trial_never_becomes_a_passport(
+    job: Path, dist: Path, drafted: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    def run(*arguments: str) -> int:
+        given = [str(job / a) if a.endswith((".json", ".pem", "SUMS")) else a for a in arguments]
+        return main([*given, "--workflow-ref", TAG, "--run", RUN])
+
+    monkeypatch.setattr(release_passport, "conformance_tests", suite())
+    assert main(["requirements", "--trial", "--output", str(job / "approved.json")]) == 0
+    tested = ["--dist", str(dist), "--sums", "SHA256SUMS", "--output", "bundle.json"]
+    assert run("evidence", *tested, "--requirements", "approved.json", "--trial") == 0
+    (job / "approval.json").write_text(json.dumps(GRANTED))
+    (job / "key.pem").write_bytes(generate_key()[0])
+    files = ["--records", "bundle.json", "--sums", "SHA256SUMS", "--approval", "approval.json"]
+    files += ["--output", "passport.json", "--predicate", "predicate.json"]
+    capsys.readouterr()
+    assert run("passport", *files) == 1
+    assert "nobody approved" in capsys.readouterr().err
+    assert not (job / "passport.json").exists() and not (job / "predicate.json").exists()
+    assert run("passport", *files, "--sign", "key.pem") == 0
 
 
 # --- who did what -----------------------------------------------------------------------------

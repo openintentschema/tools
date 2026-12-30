@@ -5,11 +5,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from release_passport import APPROVED_IN_TERMINAL
 from test_fixtures import IMPLEMENTED
 
 from ois_tools import records, validate
 from ois_tools.authoring import files, load
-from ois_tools.passports import collect, latest_approved
+from ois_tools.passports import collect
 
 ROOT = Path(__file__).parent.parent
 
@@ -25,11 +26,15 @@ def test_the_committed_records_conform() -> None:
     assert validate(bundle).reports == []
 
 
-def test_the_intent_has_a_criterion_for_each_rule_the_validator_implements() -> None:
-    [latest] = latest_approved(committed())
-    [intent] = [r for r in committed() if records.reference(r) == latest]
+def test_the_newest_intent_has_a_criterion_for_each_rule_the_validator_implements() -> None:
+    newest = max((r for r in committed() if r["type"] == "intent"), key=lambda r: r["version"])
     core = {rule for rule in IMPLEMENTED if "/" not in rule}  # without the profiles
-    assert {c["key"] for c in intent["criteria"]} == core | {"valid"}
+    assert {c["key"] for c in newest["criteria"]} >= core | {"valid"}  # a requirement comes first
+
+
+def test_only_the_first_intent_was_approved_in_a_terminal() -> None:
+    approved = [records.reference(r) for r in committed() if r.get("status") == "approved"]
+    assert approved == list(APPROVED_IN_TERMINAL)
 
 
 def test_the_approver_is_a_pseudonym_without_identity() -> None:

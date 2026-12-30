@@ -1,7 +1,7 @@
 """Records a release of a package of the project for its Quality Passport; run by release.yml,
 one command per job, in the root of the repository that is released. What differs per package is in
-its release-passport.toml. Signing and GitHub calls stay in the workflow. The reasons are in
-docs/architecture.md."""
+its release-passport.toml. Signing stays in the workflow, and only `requirements` asks GitHub. The
+reasons are in docs/architecture.md."""
 
 import argparse
 import hashlib
@@ -20,12 +20,15 @@ from pathlib import Path
 from typing import Any
 from xml.etree.ElementTree import ParseError
 
-from ois_tools import passports, records
+from intent_approval import REPOSITORY, Merge, NotApproved, merge_of
+
+from ois_tools import intents, passports, records
 from ois_tools.authoring import files, load
 from ois_tools.document import Signers
 from ois_tools.formats import JUnitReport
 from ois_tools.junit import record_run
 from ois_tools.passports import Release, collect
+from ois_tools.schema import OIS_VERSION
 from ois_tools.signing import load_private_key, sign
 
 Record = dict[str, Any]
@@ -33,6 +36,12 @@ Record = dict[str, Any]
 COMMITTED = Path(__file__).parent.parent / ".ois"  # the intent is that of every package
 ACTORS = "https://openintentschema.io/records/tools"  # the namespace of people, agents and models
 MAINTAINER = "maintainer-7d31"  # whom a login alone in RELEASE_APPROVER stands for
+APPROVED_IN_TERMINAL = {  # before a merge was an approval: the reference and the digest
+    f"{ACTORS}/intents/validator@1": (
+        "03a63c56b07e728af020a1838a00292304dd36594a5f91b661d7b909c46e4857"
+    )
+}
+TRIAL = "Trial: nobody approved this."
 ISSUER = "https://token.actions.githubusercontent.com"
 EXTENSION = "io.openintentschema.tools"
 PSEUDONYM = re.compile("maintainer-[0-9a-f]{4}")
@@ -80,15 +89,78 @@ def checksums(dist: Path) -> str:
     )
 
 
+def requirements(folder: Path, merge: Callable[[Path], Merge] | None) -> list[Record]:
+    """The drafted intents in `folder` as approved, each with the decision that follows from the
+    merge of its file. The newest version of an intent has to be approved, an older one may stay a
+    draft. Without `merge` it is a trial, and the decisions say so."""
+    found = {path: load(path) for path in files([folder])}
+    known = collect(found.values())
+    made: list[Record] = []
+    drafts = [(path, r) for path, r in found.items() if _open(r)]
+    newest = _newest(known)
+    for path, intent in sorted(drafts, key=lambda draft: (draft[1]["id"], draft[1]["version"])):
+        try:
+            if intent["ois"] != OIS_VERSION:  # approving would change it
+                raise NotApproved(f"{path.name} is a draft of OIS {intent['ois']}")
+            merged = merge(path) if merge else Merge(0, datetime.now(UTC), {"name": MAINTAINER})
+        except NotApproved:
+            if intent["version"] == newest[intent["id"]]["version"]:
+                raise
+            continue
+        decided_by = f"{ACTORS}/actors/{merged.person['name']}"
+        approved, decision = intents.approve(
+            intent, decided_by=decided_by, decided_at=merged.at, known=[*known, *made]
+        )
+        why = f"Approved by merging pull request #{merged.number} of {REPOSITORY}."
+        if decided_by not in [record["id"] for record in [*known, *made]]:
+            made.append(_actor({"kind": "human", **merged.person}))
+        made += [approved, decision | {"rationale": why if merge else TRIAL}]
+    return made
+
+
+def _open(record: Record) -> bool:
+    """Whether this is an intent whose approval is still to be found. What claims to be approved
+    already is refused: whoever can write to the repository could claim it."""
+    if record["type"] == "decision" and record["gate"] == "intent-approval":
+        known = record["subject"] in APPROVED_IN_TERMINAL
+    elif record["type"] == "intent" and record["status"] != "draft":
+        digest = intents.seal(record)["digest"]["sha256"]
+        known = APPROVED_IN_TERMINAL.get(records.reference(record)) == digest
+    else:
+        return bool(record["type"] == "intent")
+    if not known:
+        raise ReleaseError(
+            f"{records.reference(record)}: only the merge of its pull request approves an intent"
+        )
+    return False
+
+
+def _newest(found: Iterable[Record]) -> dict[str, Record]:
+    """The newest version of each intent, approved or not."""
+    versions = sorted((r for r in found if r["type"] == "intent"), key=lambda r: int(r["version"]))
+    return {intent["id"]: intent for intent in versions}
+
+
 def evidence(
-    repo: Path, dist: Path, goal: Target, run_suite: Callable[[Path], bool]
+    repo: Path,
+    dist: Path,
+    goal: Target,
+    run_suite: Callable[[Path], bool],
+    *,
+    approved: Iterable[Record] = (),
+    trial: bool = False,
 ) -> tuple[Record, bool]:
-    """The committed records, the build and the results of `run_suite` as one bundle, and whether
-    the suite passed. `run_suite` writes a JUnit report to the path it gets."""
+    """The committed records with what `requirements` `approved`, the build and the results of
+    `run_suite` as one bundle, and whether the suite passed. `run_suite` writes a JUnit report to
+    the path it gets. A trial accepts criteria that no test is about yet."""
     settings, namespace = goal.settings, goal.settings["namespace"]
     producer = _actor(settings["producer"])
     models = [_actor({"kind": "model", **model}) for model in settings["models"]]
-    committed = collect([*(load(path) for path in files([COMMITTED])), producer, *models])
+    stored = [load(path) for path in files([COMMITTED])]
+    committed = collect([*stored, *approved, producer, *models])
+    for intent in _newest(committed).values():
+        if intent["status"] == "draft":
+            raise ReleaseError(f"{records.reference(intent)} is a draft nobody approved")
     contributors = _contributors(settings.get("contributors", []), committed)
     committed = collect([*committed, *contributors])
     built = datetime.now(UTC)
@@ -147,10 +219,10 @@ def evidence(
     if content is None:
         return records.bundle(found, created_at=now, namespace=namespace), False
     test = written(records.file_source(repo / settings["conformance"]), "test", now)
-    intents = records.intents_among(found)
+    tested = records.intents_among(found)
     recorded = record_run(
         [JUnitReport(content, now)],
-        intents=intents,
+        intents=tested,
         test_producer=records.reference(producer),
         test_models=[records.reference(model) for model in models],
         namespace=namespace,
@@ -164,8 +236,11 @@ def evidence(
     if recorded.unmatched:
         raise ReleaseError(f"results without evidence: {'; '.join(recorded.unmatched)}")
     results = {r["criterion"] for r in recorded.records if r["type"] == "evidence"}
-    if missing := [criterion for criterion, _ in _criteria(intents) if criterion not in results]:
-        raise ReleaseError(f"no result for {', '.join(missing)}")
+    if missing := [criterion for criterion, _ in _criteria(tested) if criterion not in results]:
+        message = f"no result for {', '.join(missing)}"
+        if not trial:
+            raise ReleaseError(message)
+        print(message, file=sys.stderr)
     found += [test, *recorded.records]
     return records.bundle(found, created_at=now, namespace=namespace), passed
 
@@ -312,7 +387,7 @@ def summary(statement: Record) -> str:
     predicate = statement["predicate"]
     found = predicate["records"]
     actors = {records.reference(r): r for r in found if r["type"] == "actor"}
-    intents = [r for r in found if records.reference(r) in predicate["intents"]]
+    listed = [r for r in found if records.reference(r) in predicate["intents"]]
     approved = {
         (r["gate"], r["subject"]): r
         for r in found
@@ -331,7 +406,7 @@ def summary(statement: Record) -> str:
         actor = name(record[who]) + (f" ({models})" if models else "")
         rows.append((what, actor + (f", with {others}" if others else ""), at))
 
-    for intent in intents:
+    for intent in listed:
         what = f"{intent['title']}, version {intent['version']}, {len(intent['criteria'])} criteria"
         add(f"Requirements written: {what}", intent, "producedBy", "createdAt")
         approval = approved["intent-approval", records.reference(intent)]
@@ -345,7 +420,7 @@ def summary(statement: Record) -> str:
     add("Conformance tests written", test, "producedBy", None)
     released = release_build(found)
     add("Package built", released, "producedBy", "createdAt")
-    results: dict[str, set[str]] = {criterion: set() for criterion, _ in _criteria(intents)}
+    results: dict[str, set[str]] = {criterion: set() for criterion, _ in _criteria(listed)}
     tested = [r for r in found if r["type"] == "evidence" and r["criterion"] in results]
     for record in tested:
         results[record["criterion"]].add(record["result"])
@@ -386,7 +461,7 @@ def summary(statement: Record) -> str:
         "| --- | --- | --- |",
         *(
             _row((stated["key"], stated["statement"], ", ".join(sorted(results[criterion]))))
-            for criterion, stated in _criteria(intents)
+            for criterion, stated in _criteria(listed)
         ),
         "",
         "</details>",
@@ -394,8 +469,8 @@ def summary(statement: Record) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _criteria(intents: Iterable[Record]) -> list[tuple[str, Record]]:
-    return [(f"{records.reference(i)}#{c['key']}", c) for i in intents for c in i["criteria"]]
+def _criteria(listed: Iterable[Record]) -> list[tuple[str, Record]]:
+    return [(f"{records.reference(i)}#{c['key']}", c) for i in listed for c in i["criteria"]]
 
 
 def _row(cells: Iterable[str]) -> str:
@@ -417,8 +492,15 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--run", required=True, help="URL of the workflow run")
     run.add_argument("--sums", type=Path, required=True, help="SHA256SUMS of the files in dist")
 
+    asked = commands.add_parser("requirements", help="approve the drafted intents by their merge")
+    asked.add_argument("--output", type=Path, required=True, help="the records it adds")
+    asked.add_argument("--trial", action="store_true", help="ask nobody, for a passport to try out")
+    asked.set_defaults(handle=_requirements)
+
     tested = commands.add_parser("evidence", parents=[run], help="run the conformance tests")
     tested.add_argument("--dist", type=Path, required=True)
+    tested.add_argument("--requirements", type=Path, help="the output of `requirements`")
+    tested.add_argument("--trial", action="store_true", help="accept criteria without a result")
     tested.add_argument("--output", type=Path, required=True, help="the bundle")
     tested.set_defaults(handle=_evidence)
 
@@ -452,6 +534,35 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _requirements(args: argparse.Namespace) -> None:
+    _write(args.output, requirements(COMMITTED, None if args.trial else _merge()))
+
+
+def _merge() -> Callable[[Path], Merge]:
+    """Asks GitHub about the checkout this script belongs to."""
+    root = COMMITTED.parent
+    people = maintainers(os.environ.get("RELEASE_APPROVER", ""))
+    head = ["git", "-C", str(root), "rev-parse", "HEAD"]
+    commit = subprocess.run(head, check=True, capture_output=True, text=True).stdout.strip()
+
+    def merge(path: Path) -> Merge:
+        name = path.relative_to(root).as_posix()
+        return merge_of(name, path.read_bytes(), commit=commit, people=people, ask=_github)
+
+    return merge
+
+
+def _github(path: str) -> Any:
+    """GitHub's answer. What `gh` prints is kept back, because it may contain a login."""
+    for attempt in range(5):
+        if attempt:
+            time.sleep(10)
+        answer = subprocess.run(["gh", "api", path], capture_output=True)
+        if answer.returncode == 0:
+            return json.loads(answer.stdout)
+    raise ReleaseError(f"GitHub does not answer {path}")
+
+
 def _evidence(args: argparse.Namespace) -> None:
     goal, tested = _target(args), False
 
@@ -465,7 +576,10 @@ def _evidence(args: argparse.Namespace) -> None:
     try:
         if args.sums.read_text(encoding="utf-8") != checksums(args.dist):
             raise ReleaseError(f"the files in {args.dist} differ from {args.sums}")
-        bundle, _ = evidence(Path(), args.dist, goal, run_suite)
+        approved = _read(args.requirements) if args.requirements else []
+        bundle, _ = evidence(
+            Path(), args.dist, goal, run_suite, approved=approved, trial=args.trial
+        )
         _write(args.output, bundle)
         _output("build", release_build(bundle["records"])["id"])
     except Exception:
@@ -484,7 +598,10 @@ def _approval(args: argparse.Namespace) -> None:
 
 def _passport(args: argparse.Namespace) -> None:
     sums = args.sums.read_text(encoding="utf-8")
-    statement = passport(_read(args.records), sums, _read(args.approval), _target(args))
+    bundle = _read(args.records)
+    if not args.sign and TRIAL in [record.get("rationale") for record in bundle["records"]]:
+        raise ReleaseError("nobody approved the requirements of this trial")
+    statement = passport(bundle, sums, _read(args.approval), _target(args))
     _write(args.predicate, statement["predicate"])
     if args.sign:
         statement = sign(statement, load_private_key(args.sign.read_bytes()))
@@ -521,7 +638,7 @@ def _read(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _write(path: Path, document: Record) -> None:
+def _write(path: Path, document: Record | list[Record]) -> None:
     path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
