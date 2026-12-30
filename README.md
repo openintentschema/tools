@@ -68,8 +68,8 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   aside, which fetches a trusted root).
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
-- Tags: `0.19.0`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.0 --owner openintentschema`
+- Tags: `0.19.1`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.1 --owner openintentschema`
   (after `gh auth login`; the [tools page](https://openintentschema.io/develop/tools/#official-packages)
   shows the same check with cosign, which needs no account).
 
@@ -85,7 +85,7 @@ name or scope is not part of the project. How to check where a download was buil
 
 ### Verifying a release
 
-From the first version after 0.19.0 on, each
+From 0.19.1 on, each
 [GitHub release](https://github.com/openintentschema/tools/releases) carries the wheel and the
 sdist as published on PyPI, `SHA256SUMS` and a signed Quality Passport,
 `ois-tools-<version>.passport.sigstore.json`. The passport states what the validator has to do (an
@@ -124,7 +124,7 @@ signed.
 Sigstore verification included:
 
 ```yaml
-- uses: openintentschema/tools/.github/actions/setup@v0.19.0   # pin the tag's commit SHA in production
+- uses: openintentschema/tools/.github/actions/setup@v0.19.1   # pin the tag's commit SHA in production
 - run: ois junit build/test-results/test/*.xml --namespace https://ois.acme.example --suite "Team Billing" --output ois-bundle.json
 ```
 
@@ -133,7 +133,7 @@ command:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.0/.gitlab/ci/ois.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.1/.gitlab/ci/ois.gitlab-ci.yml
 
 ois:
   extends: .ois-junit
