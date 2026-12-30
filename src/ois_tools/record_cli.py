@@ -258,7 +258,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     act.add_argument(
         "--autonomy-level", type=int, choices=range(4),
-        help="of an agent; written as the extension of the profile autonomy/v0.1",
+        help="of an agent; written as the extension of the profile autonomy/v0.2",
     )  # fmt: skip
 
     evi = _command(commands, "evidence", "one result of one test for one criterion")
@@ -281,7 +281,9 @@ def _parser() -> argparse.ArgumentParser:
 
     dec = _command(commands, "decision", "a gate outcome bound to its subject's digest", known=True)
     dec.add_argument(
-        "--gate", required=True, help="e.g. merge, release, evidence-revocation, delegation"
+        "--gate",
+        required=True,
+        help="e.g. merge, release, evidence-revocation, delegation, delegation-revocation",
     )
     dec.add_argument("--subject", required=True, metavar="REF")
     dec.add_argument("--outcome", choices=("approved", "rejected", "passed", "blocked", "waived"))

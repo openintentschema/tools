@@ -70,8 +70,9 @@ change starts there:
    fixture with the manifest for the rules in `IMPLEMENTED`.
 3. **Implement** the rule in `rules.py` as one function `Document -> Iterator[Report]`, in rule
    order, and register it in `RECORD_RULES` (applies to single records too) or
-   `CONTAINER_RULES`. Check a resolved record's `type` before reading its fields, and skip what
-   an unresolved reference hides (R10 reports it).
+   `CONTAINER_RULES`; R21 alone lives in `declared.py`, because it needs the coverage. Check a
+   resolved record's `type` before reading its fields, and skip what an unresolved reference
+   hides (R10 reports it).
 4. **Enable** a new rule in `IMPLEMENTED` once its fixtures pass.
 
 A bug that is not a question of reading the specification gets a unit test here first, then the

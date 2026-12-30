@@ -1,11 +1,11 @@
 {
-  "ois": "0.2",
+  "ois": "0.3",
   "type": "bundle",
   "id": "https://ois.acme.example/bundles/B-2026-10-20-01",
   "createdAt": "2026-10-20T15:00:00Z",
   "records": [
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/po-7f3a",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -14,7 +14,7 @@
       "operator": "Team Portal"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/requirement-agent",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -23,7 +23,7 @@
       "version": "1.4"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/dev-agent",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -32,7 +32,7 @@
       "version": "3.0"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/qe-agent",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -41,7 +41,7 @@
       "version": "2.1"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/agent-runtime",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -54,7 +54,7 @@
       }
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/testdata-generator",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -63,7 +63,7 @@
       "version": "5.2"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/ci-recorder",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -72,7 +72,7 @@
       "version": "1.2"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/model-a",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -82,7 +82,7 @@
       "operator": "ExampleAI"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "actor",
       "id": "https://ois.acme.example/actors/model-b",
       "createdAt": "2026-09-01T08:00:00Z",
@@ -92,7 +92,7 @@
       "operator": "OtherAI"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "intent",
       "id": "https://ois.acme.example/intents/INT-142",
       "createdAt": "2026-10-14T09:12:00Z",
@@ -144,14 +144,14 @@
         }
       ],
       "digest": {
-        "sha256": "3695375b0422a6256bba423c474cb87b7d3efe89fc28165939c45caecc5a8425"
+        "sha256": "b6ebb5dab47f0e2da26f5ee9afbcfcad8f5acf55e72a0f60b8caa65934b711a0"
       },
       "profiles": [
-        "https://openintentschema.io/profiles/regulated/v0.2"
+        "https://openintentschema.io/profiles/regulated/v0.3"
       ]
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "artifact",
       "id": "https://ois.acme.example/artifacts/ART-301",
       "createdAt": "2026-10-15T11:20:00Z",
@@ -172,7 +172,7 @@
       ]
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "artifact",
       "id": "https://ois.acme.example/artifacts/ART-302",
       "createdAt": "2026-10-18T16:40:00Z",
@@ -192,7 +192,7 @@
       ]
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "artifact",
       "id": "https://ois.acme.example/artifacts/ART-303",
       "createdAt": "2026-10-16T08:05:00Z",
@@ -209,7 +209,7 @@
       "producedBy": "https://ois.acme.example/actors/testdata-generator@5.2"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "artifact",
       "id": "https://ois.acme.example/artifacts/ART-304",
       "createdAt": "2026-10-18T17:05:00Z",
@@ -231,7 +231,7 @@
       ]
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "evidence",
       "id": "https://ois.acme.example/evidence/EV-9021",
       "createdAt": "2026-10-20T14:31:59Z",
@@ -255,7 +255,7 @@
       "run": "https://ci.acme.example/pipelines/portal/runs/5531"
     },
     {
-      "ois": "0.2",
+      "ois": "0.3",
       "type": "decision",
       "id": "https://ois.acme.example/decisions/DEC-77",
       "createdAt": "2026-10-14T10:05:00Z",
@@ -265,7 +265,7 @@
       "decidedBy": "https://ois.acme.example/actors/po-7f3a",
       "decidedAt": "2026-10-14T10:05:00Z",
       "subjectDigest": {
-        "sha256": "3695375b0422a6256bba423c474cb87b7d3efe89fc28165939c45caecc5a8425"
+        "sha256": "b6ebb5dab47f0e2da26f5ee9afbcfcad8f5acf55e72a0f60b8caa65934b711a0"
       },
       "policy": {
         "id": "https://ois.acme.example/policies/definition-of-ready",

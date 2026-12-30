@@ -6,10 +6,10 @@ from collections.abc import Iterable, Iterator
 from ois_tools.document import Document, Record
 from ois_tools.report import Level, Report
 
-REGULATED = "https://openintentschema.io/profiles/regulated/v0.2"
-AUTONOMY = "https://openintentschema.io/profiles/autonomy/v0.1"
+REGULATED = "https://openintentschema.io/profiles/regulated/v0.3"
+AUTONOMY = "https://openintentschema.io/profiles/autonomy/v0.2"
 AUTONOMY_EXTENSION = "io.openintentschema.autonomy"
-NAMES = {"regulated/v0.2": REGULATED, "autonomy/v0.1": AUTONOMY}
+NAMES = {"regulated/v0.3": REGULATED, "autonomy/v0.2": AUTONOMY}
 BEFORE_SIGNING = frozenset({"regulated/P3"})  # rules a document can meet only once it is signed
 
 
@@ -18,7 +18,7 @@ class ProfileError(ValueError):
 
 
 def resolve(name: str) -> str:
-    """The URI of a profile given by URI or short name, such as `regulated/v0.2`."""
+    """The URI of a profile given by URI or short name, such as `regulated/v0.3`."""
     uri = NAMES.get(name, name)
     if uri not in NAMES.values():
         known = ", ".join(NAMES)

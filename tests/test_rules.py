@@ -110,3 +110,86 @@ def test_r10_models_and_authority_are_references() -> None:
     code = get(bundle, f"{NS}/artifacts/ART-302")
     code["models"] = [f"{NS}/actors/model-z@1"]
     assert violations(bundle) == [("R10", f"$.records[{records(bundle).index(code)}].models[0]")]
+
+
+def reports(document: Any, rule: str) -> list[tuple[str, str]]:
+    return [(str(r.level), r.path) for r in validate(document).reports if r.rule == rule]
+
+
+def version(document: Any, number: int) -> Any:
+    return next(r for r in records(document) if r["type"] == "intent" and r["version"] == number)
+
+
+def test_r18_compares_the_moments_of_a_withdrawal_and_a_decision() -> None:
+    bundle = load("valid/delegation-revoked-later.json")
+    withdrawal = get(bundle, f"{NS}/decisions/DEC-882")
+    withdrawal["decidedAt"] = "2026-10-19T11:30:00+02:00"  # the merge was decided at 09:42 UTC
+    [report] = [r for r in validate(bundle).reports if r.rule == "R18"]
+    merge = records(bundle).index(get(bundle, f"{NS}/decisions/DEC-881"))
+    assert (report.level, report.path) == ("violation", f"$.records[{merge}].authority")
+    assert "DEC-882" in report.message and "2026-10-19T11:30:00+02:00" in report.message
+
+
+def test_r18_an_unresolved_withdrawn_delegation_is_left_to_r10() -> None:
+    bundle = load("valid/delegation-revoked-later.json")
+    withdrawal = get(bundle, f"{NS}/decisions/DEC-882")
+    withdrawal["subject"] = f"{NS}/decisions/DEC-000"
+    assert violations(bundle) == [
+        ("R10", f"$.records[{records(bundle).index(withdrawal)}].subject")
+    ]
+
+
+def test_r4_a_context_carries_over_in_several_steps() -> None:
+    passport = load("valid/restated-criterion-kept-later.json")
+    get(passport, f"{NS}/evidence/EV-9021")["criterion"] = f"{NS}/intents/INT-142@3#AC-2"
+    assert reports(passport, "R4") == []
+    del version(passport, 2)["criteria"][1]["restates"]
+    assert [level for level, _ in reports(passport, "R4")] == ["violation"]
+
+
+def test_r4_a_context_carries_over_through_a_draft_without_digests() -> None:
+    passport = load("valid/restated-criterion-kept-later.json")
+    get(passport, f"{NS}/evidence/EV-9021")["criterion"] = f"{NS}/intents/INT-142@3#AC-2"
+    draft = version(passport, 2)
+    draft["status"] = "draft"
+    del draft["digest"]
+    for criterion in draft["criteria"]:
+        del criterion["digest"]
+    assert reports(passport, "R4") == []
+
+
+def test_r20_an_unresolved_restatement_is_left_to_r10() -> None:
+    bundle = load("valid/restated-context.json")
+    records(bundle).remove(version(bundle, 1))
+    path = f"$.records[{records(bundle).index(version(bundle, 2))}].criteria[1].restates"
+    assert reports(bundle, "R20") == []
+    assert ("violation", path) in reports(bundle, "R10")
+
+
+def test_r20_compares_targets_as_json_values() -> None:
+    bundle = load("valid/restated-context.json")
+    restated = version(bundle, 2)["criteria"][2]
+    restated["restates"] = f"{NS}/intents/INT-142@1#NFR-1"
+    restated["target"]["value"] = float(restated["target"]["value"])
+    assert [level for level, _ in reports(bundle, "R20")] == ["info"]  # the digests are equal
+    del restated["target"]
+    assert [level for level, _ in reports(bundle, "R20")] == ["violation"]
+
+
+def test_r20_a_version_beyond_any_number_is_no_earlier_one() -> None:
+    bundle = load("valid/restated-context.json")
+    version(bundle, 2)["criteria"][1]["restates"] = f"{NS}/intents/INT-142@{'9' * 5000}#AC-2"
+    assert [level for level, _ in reports(bundle, "R20")] == ["violation"]
+
+
+def test_r4_a_restatement_of_an_older_version_does_not_vouch_for_the_one_in_between() -> None:
+    passport = load("valid/restated-criterion-kept-later.json")
+    get(passport, f"{NS}/evidence/EV-9021")["criterion"] = f"{NS}/intents/INT-142@3#AC-2"
+    first, second, third = (version(passport, n)["criteria"] for n in (1, 2, 3))
+    third[1]["restates"] = f"{NS}/intents/INT-142@1#AC-2"
+    second[1] = copy.deepcopy(first[1])  # version 2 has the criterion of version 1 unchanged
+    test = get(passport, f"{NS}/artifacts/ART-304")
+    test["context"] = [f"{NS}/intents/INT-142@1"]
+    assert reports(passport, "R4") == []
+    test["context"] = [f"{NS}/intents/INT-142@2"]
+    assert [level for level, _ in reports(passport, "R4")] == ["violation"]

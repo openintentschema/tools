@@ -14,10 +14,10 @@ from referencing import Registry, Resource
 
 from ois_tools.report import Level, Report, Result
 
-OIS_VERSION = "0.2"  # what `ois` is in the records these tools write and accept
-SCHEMA_FILE = "ois-0.2.schema.json"
+OIS_VERSION = "0.3"  # what `ois` is in the records these tools write and accept
+SCHEMA_FILE = "ois-0.3.schema.json"
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
-PASSPORT_PREDICATE_TYPE = "https://openintentschema.io/passport/v0.2"
+PASSPORT_PREDICATE_TYPE = "https://openintentschema.io/passport/v0.3"
 RECORD_TYPES = ("intent", "artifact", "actor", "evidence", "decision", "finding")
 
 

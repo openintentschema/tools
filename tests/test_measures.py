@@ -44,7 +44,7 @@ def repo(tmp_path: Path) -> Path:
 def approved(target: dict[str, Any] | None = None, with_decision: bool = False) -> Any:
     target = target or {"metric": "responseTimeP95", "operator": "lte", "value": 500, "unit": "ms"}
     draft = {
-        "ois": "0.2",
+        "ois": "0.3",
         "type": "intent",
         "id": INTENT,
         "createdAt": "2026-10-29T08:00:00Z",
@@ -209,7 +209,7 @@ def test_written_from_the_intent_counts_for_coverage(repo: Path) -> None:
     actors = [records.actor(kind="human", name=n, created_at=AT, id=i) for n, i in
               [("PO", PO), ("QE", QE)]]  # fmt: skip
     ci = records.actor(kind="tool", name="CI", version="7", created_at=AT, id=f"{NS}/actors/ci")
-    bundle = {"ois": "0.2", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
+    bundle = {"ois": "0.3", "type": "bundle", "id": f"{NS}/bundles/b", "createdAt": AT.isoformat(),
               "records": [intent, decision, build, *actors, ci, *recorded.records]}  # fmt: skip
     assert validate(bundle).conforms
 

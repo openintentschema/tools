@@ -74,7 +74,7 @@ def test_unknown_property_is_reported_next_to_other_errors() -> None:
     finding["score"] = 7
     assert problems(finding) == [
         ("$", "Unevaluated properties are not allowed ('score' unexpected)"),
-        ("$.ois", "'0.2' was expected"),
+        ("$.ois", "'0.3' was expected"),
     ]
 
 

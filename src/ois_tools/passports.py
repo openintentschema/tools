@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ois_tools.coverage import coverage
-from ois_tools.document import NOBODY, Signers
+from ois_tools.document import NOBODY, Document, Signers
 from ois_tools.keyless import is_sigstore_bundle, open_sigstore_bundle
 from ois_tools.profiles import BEFORE_SIGNING
-from ois_tools.rules import content
+from ois_tools.rules import content, released_build
 from ois_tools.schema import OIS_VERSION, PASSPORT_PREDICATE_TYPE, STATEMENT_TYPE
 from ois_tools.signing import is_envelope, open_envelope
 from ois_tools.validator import validate
@@ -68,10 +68,12 @@ def build(
     release_outcome: str = "approved",
     release_decision_id: str | None = None,
     assess_coverage: bool = True,
+    per_intent: bool = False,
     signers: Signers = NOBODY,
 ) -> Record:
     """A conforming passport, not yet signed, for the release of `build`, with its intent
-    coverage by the reference method of Appendix D unless `assess_coverage` is false. `signers`
+    coverage by the reference method of Appendix D unless `assess_coverage` is false, and that of
+    each listed intent on its own if `per_intent` is true. `signers`
     are who will sign it, which the attested coverage counts (R12). The statement's subject is
     the build, or the artifacts `subjects` name (`REF` or `NAME=REF`): the build or its inputs."""
     records = copy.deepcopy(records)
@@ -114,6 +116,11 @@ def build(
             }
         )
 
+    if subjects and subject_name:
+        raise PassportError("name several subjects with --subject NAME=REF, not --subject-name")
+    subject = _subjects(records, artifact, subjects) or [
+        {"name": subject_name or release.name, "digest": copy.deepcopy(artifact["digest"])}
+    ]
     listed = intents or latest_approved(records)
     if not listed:
         raise PassportError("no approved intent among the records; name the intents to list")
@@ -127,18 +134,24 @@ def build(
         predicate["scope"] = scope
     predicate["records"] = records
     if assess_coverage:
-        measured = coverage(
-            records, subject=build, intents=listed, scope=scope, signers=signers
-        ).measurements()
+        released = released_build(Document.of_records(records), [s["digest"] for s in subject])
+        if released is not None and released["id"] != build:
+            raise PassportError(
+                f"the latest release decision that covers the subject is for {released['id']}, "
+                f"not for {build}, and coverage counts for that build (Appendix D): build the "
+                "passport for it, or leave the coverage out with --no-coverage"
+            )
+        result = coverage(records, subject=build, intents=listed, scope=scope, signers=signers)
+        measured = result.measurements()
+        if per_intent:
+            for intent, part in result.per_intent().items():
+                measured += part.measurements(intent)
         if measured:
             predicate["assessments"] = measured
     predicate |= {"issuedBy": issued_by, "issuedAt": _timestamp(issued_at)}
-    if subjects and subject_name:
-        raise PassportError("name several subjects with --subject NAME=REF, not --subject-name")
     statement: Record = {
         "_type": STATEMENT_TYPE,
-        "subject": _subjects(records, artifact, subjects)
-        or [{"name": subject_name or release.name, "digest": copy.deepcopy(artifact["digest"])}],
+        "subject": subject,
         "predicateType": PASSPORT_PREDICATE_TYPE,
         "predicate": predicate,
     }

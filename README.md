@@ -31,15 +31,15 @@ its rule and level (specification section 11.1):
 
 - **violation:** a MUST is broken; the input does not conform.
 - **warning:** R8, R12 and R13 ask for a report; the input still conforms.
-- **info:** a SHOULD is not followed.
+- **info:** a SHOULD is not followed, or a declared coverage cannot be checked (R21).
 
-**Status:** pre-alpha, targets specification v0.2 (working draft 6); records of v0.1 are checked
-by `ois-tools` up to 0.16. `ois validate` checks Appendix B and every rule
-of section 5 that can be checked from the records at hand (R1–R5, R8–R19) and passes all
-conformance fixtures, signed ones included. Signatures are verified with keys you trust (Ed25519
-or ECDSA P-256) or, for keyless Sigstore signatures, against the trusted roots you choose. Up to
-version 0.5.0 the package was called `ois-validator`, with one command per tool
-(`ois-validator`, `ois-junit`, …).
+**Status:** pre-alpha, targets specification v0.3 (working draft 7); records of v0.2 are checked
+by `ois-tools` 0.17 and 0.18, those of v0.1 by `ois-tools` up to 0.16. `ois validate` checks
+Appendix B and every rule of section 5 that can be checked from the records at hand (R1–R5,
+R8–R21) and passes all conformance fixtures, signed ones included. Signatures are verified with
+keys you trust (Ed25519 or ECDSA P-256) or, for keyless Sigstore signatures, against the trusted
+roots you choose. Up to version 0.5.0 the package was called `ois-validator`, with one command per
+tool (`ois-validator`, `ois-junit`, …).
 
 ## Install
 
@@ -68,8 +68,8 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   aside, which fetches a trusted root).
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
-- Tags: `0.18.1`, `0.18` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.18.1 --owner openintentschema`
+- Tags: `0.19.0`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.0 --owner openintentschema`
   (after `gh auth login`; the [tools page](https://openintentschema.io/develop/tools/#official-packages)
   shows the same check with cosign, which needs no account).
 
@@ -88,7 +88,7 @@ the project. How to check where a download was built:
 Sigstore verification included:
 
 ```yaml
-- uses: openintentschema/tools/.github/actions/setup@v0.18.1   # pin the tag's commit SHA in production
+- uses: openintentschema/tools/.github/actions/setup@v0.19.0   # pin the tag's commit SHA in production
 - run: ois junit build/test-results/test/*.xml --namespace https://ois.acme.example --suite "Team Billing" --output ois-bundle.json
 ```
 
@@ -97,7 +97,7 @@ command:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.18.1/.gitlab/ci/ois.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.0/.gitlab/ci/ois.gitlab-ci.yml
 
 ois:
   extends: .ois-junit
@@ -249,6 +249,18 @@ ois intent compare .ois/intents/INT-142-v1.ois.json .ois/intents/INT-142-v2.ois.
   approved intent whose content no longer matches its digest: approved intents never change.
 - `compare` shows per criterion whether evidence carries over to the new version or is stale
   (section 6.3); `criticality` does not count.
+- A criterion that only changes its wording keeps its evidence when it says so with `restates`
+  (R20). The approval of the new version covers the claim:
+
+  ```yaml
+  - key: AC-1
+    restates: https://ois.acme.example/intents/INT-142@1#AC-1
+    statement: …            # other words; kind and target stay the same
+  ```
+
+  `compare` then prints `restated, evidence carries over`. `approve` refuses a `restates` that
+  breaks R20, which it checks against the versions in the output directory. `next` leaves
+  `restates` out: a criterion left as it is carries over by its digest.
 - YAML is read as section 7 requires: `2026-10-14T09:12:00Z` and `yes` stay strings, and tags,
   merge keys and non-string or duplicate keys are refused, so that digests do not depend on how
   a YAML library reads the text.
@@ -353,14 +365,22 @@ ois record decision --gate merge --subject "$CODE" --outcome passed --by "$DEV" 
   --model "$MODEL" --authority "$MAY"
 ```
 
+The delegation ends at `--valid-until`, or earlier when it is withdrawn. Decisions made under it
+before that moment keep their authority; later ones are refused (R18):
+
+```bash
+ois record decision --gate delegation-revocation --subject "$MAY" --by "$PO" \
+  --rationale "The agent's model is being replaced"
+```
+
 | Command | Writes | Computed for you |
 | --- | --- | --- |
-| `actor` | a human, agent, tool or model | id from the name; the reference `<id>@<version>`; `--autonomy-level` as the extension of the profile `autonomy/v0.1` |
+| `actor` | a human, agent, tool or model | id from the name; the reference `<id>@<version>`; `--autonomy-level` as the extension of the profile `autonomy/v0.2` |
 | `artifact FILE` | an artifact of any kind | `sha256`; for a committed file also `gitCommit`, location `git+<origin>@<HEAD>` and path |
 | `artifact --commit REPO` | the repository at `HEAD` | `gitCommit` and location |
 | `artifact --digest ALG:HEX` | an artifact with a known digest, such as an image | id from name and digest |
 | `evidence` | one result of one test for one criterion | id; measures from `--measure responseTime:p95:PT15M=420ms` (`NAME[:STATISTIC][:WINDOW]=VALUE`), `--environment` |
-| `decision` | a gate outcome, or a delegation with what it grants | `subjectDigest` from the subject among the records (R1, R16) |
+| `decision` | a gate outcome, a delegation with what it grants, or its withdrawal | `subjectDigest` from the subject among the records (R1, R16) |
 | `finding` | a defect or incident | id |
 | `supersede FILE` | the next record of a finding chain | id (the finding's id with `-r2`), `supersedes`, the unchanged fields |
 | `bundle INPUT...` | a self-contained bundle, to stdout or `--output` | each record once, validated |
@@ -376,7 +396,8 @@ ois record decision --gate merge --subject "$CODE" --outcome passed --by "$DEV" 
   `decision` and `supersede` look up references in the output directory and in `--records`.
 - **Models and delegations.** An artifact produced by an agent and a decision made by one name
   their models with `--model` (R19); without it the record is refused. A decision with
-  `--authority` is checked against its delegation: actor, gate, subject, models and period (R18).
+  `--authority` is checked against its delegation: actor, gate, subject, models, period and
+  withdrawal (R18).
 - Exit code 0 writes the record, 1 means it would break a rule and nothing is written, 2 means a
   file could not be read or an argument is malformed.
 
@@ -406,8 +427,13 @@ ois passport build .ois/ ci-bundles/ \
   when the records already carry an approved or passed one: the command then refuses to add a
   second. Exit code 1 means the passport would break a rule and nothing was written; warnings such as
   R12 are printed and the passport is written.
-- The passport reports intent coverage by the reference method of Appendix D in `assessments`
-  (below); `--no-coverage` leaves it out.
+- The passport declares intent coverage by the reference method of Appendix D in `assessments`
+  (below); `--no-coverage` leaves it out. `--per-intent` also declares the coverage of each listed
+  intent on its own, with the intent as `subject`.
+- Coverage counts for the build that was released last. If a later release decision for another
+  build covers the same subjects, the command names that build and writes nothing.
+- An unsigned passport is reported with an info of R21: its attested coverage can be checked only
+  once it is signed.
 - `--sign KEY` signs the passport with DSSE as it is built (below); the attested coverage inside
   it then counts these keys.
 
@@ -416,8 +442,9 @@ ois passport build .ois/ ci-bundles/ \
 Intent coverage is the share of criteria in scope with counted evidence: passed, derived from the
 intent, for the released build or one of its inputs, not revoked, observed after its subject was
 created and, for a criterion with a target, meeting it under its conditions: the same statistic,
-a window at least as long and the same environment (Appendix D). `ois coverage` shows per
-criterion what counts and why other evidence does not:
+a window at least as long and the same environment (Appendix D). Evidence for an earlier version
+counts while its criterion carries over: unchanged, or restated (`restates`). `ois coverage`
+shows per criterion what counts and why other evidence does not:
 
 ```bash
 ois coverage passport.json                        # also checks the coverage the passport declares
@@ -451,7 +478,16 @@ https://ois.acme.example/intents/INT-142@1#NFR-1  not covered
 `--format markdown` writes tables for a CI job summary or a pull request comment, for example
 `>> "$GITHUB_STEP_SUMMARY"`; ids are shortened to their last part.
 
-A passport that lists several intents counts the criteria in scope of all of them together.
+A passport that lists several intents counts the criteria in scope of all of them together. It can
+also declare the coverage of one of them, with that intent as `subject`; `--per-intent` shows these
+values next to the computed ones.
+
+The values a passport declares under the method are checked by `ois validate` too (R21), and by
+`ois coverage` in the same way: a declared value agrees if it is at most half a unit of its last
+decimal place away from the computed one, counted as two places at least and four at most. For one
+third, 0.33 and 0.3333 agree and 0.3 does not. Two things are shown as not checked: attested
+coverage unless every signature of the passport is verified (`--trusted-key`, `--trusted-root`),
+and every value of a passport that lists external `bundles`.
 
 `--min NAME=VALUE` makes a pipeline job fail below a minimum, a share from 0 to 1; repeat it for
 several measurements. `--per-intent` also shows the coverage of each intent and applies the
@@ -477,9 +513,8 @@ ois coverage: intentCoverage 0.5 of https://ois.acme.example/intents/INT-142@1 i
 The command checks and reports; it records no decision. Without criteria in scope nothing is
 measured, and a minimum is not met.
 
-Exit code 1 means a declared value differs from the computed one, compared at the precision the
-passport declares but at no fewer than two decimals, or a value is below its minimum; 2 means a file could not be read, the release
-subject is missing or a minimum is malformed.
+Exit code 1 means the declared coverage breaks R21 or a value is below its minimum; 2 means a file
+could not be read, the release subject is missing or a minimum is malformed.
 
 ## Profiles
 
@@ -487,7 +522,7 @@ A profile adds rules for an industry (specification section 10.2). `ois validate
 profiles it knows when a record lists them in `profiles`, or when asked:
 
 ```bash
-ois validate passport.dsse.json --profile regulated/v0.2 --trusted-key keys/
+ois validate passport.dsse.json --profile regulated/v0.3 --trusted-key keys/
 ```
 
 | Rule | Violation |
@@ -496,7 +531,7 @@ ois validate passport.dsse.json --profile regulated/v0.2 --trusted-key keys/
 | `regulated/P2` | an intent approval or release decided by an agent or tool, also under a delegation |
 | `regulated/P3` | a passport that is not signed |
 | `regulated/P4` | a production dataset as test input |
-| `autonomy/A1` | an agent without a level from 0 to 3 in `extensions`: an agent that lists `autonomy/v0.1`, or every agent with `--profile autonomy/v0.1` |
+| `autonomy/A1` | an agent without a level from 0 to 3 in `extensions`: an agent that lists `autonomy/v0.2`, or every agent with `--profile autonomy/v0.2` |
 
 P3 holds only once a passport is signed, so `ois passport build` and `ois sign` do not refuse an
 unsigned passport for it; `ois validate` reports it until it is signed.
@@ -546,7 +581,7 @@ jq .predicate passport.json > predicate.json  # actions/attest builds the statem
   with:
     subject-name: billing
     subject-digest: sha256:${{ steps.passport.outputs.digest }}   # the passport's subject
-    predicate-type: https://openintentschema.io/passport/v0.2
+    predicate-type: https://openintentschema.io/passport/v0.3
     predicate-path: predicate.json
 ```
 

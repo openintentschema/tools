@@ -16,7 +16,7 @@ from urllib.parse import urlsplit, urlunsplit
 import rfc8785
 
 from ois_tools import digests, rules, schema
-from ois_tools.document import Document, Entry
+from ois_tools.document import Document
 from ois_tools.passports import PassportError, collect, latest_approved
 from ois_tools.profiles import AUTONOMY, AUTONOMY_EXTENSION
 from ois_tools.schema import OIS_VERSION
@@ -33,6 +33,7 @@ GATES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "evidence-revocation": ("evidence", (), ("rejected",)),
     "finding-resolution": ("finding", (), ("approved", "rejected")),
     "delegation": ("actor", (), ("approved", "rejected")),
+    "delegation-revocation": ("decision", (), ("rejected",)),
 }
 DIGEST_REQUIRED = ("intent-approval", "release")
 
@@ -174,7 +175,7 @@ def derived(make: Callable[..., Record], around: list[Record]) -> tuple[Record, 
     `around` it, otherwise unknown, with the reasons."""
     claimed = make(derived_from="intent")
     found = [*around, claimed]
-    document = Document([Entry(record, f"$.records[{i}]") for i, record in enumerate(found)])
+    document = Document.of_records(found)
     problems = rules.derivation_problems(document, claimed)
     return (make(derived_from="unknown"), problems) if problems else (claimed, [])
 
@@ -192,7 +193,7 @@ def actor(
     autonomy_level: int | None = None,
 ) -> Record:
     """Each actor version is its own record (section 4.4); a changed agent is a new version. An
-    autonomy level is written as the extension of the profile autonomy/v0.1."""
+    autonomy level is written as the extension of the profile autonomy/v0.2."""
     subject = (identity or {}).get("subject", "")
     if kind == "human" and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", subject):
         raise RecordError(
@@ -324,6 +325,10 @@ def decision(
         )
     if gate == "evidence-revocation" and not rationale:
         raise RecordError("an evidence revocation states its rationale (R11)")
+    if gate == "delegation-revocation" and not rationale:
+        raise RecordError("a delegation-revocation states its rationale: pass --rationale")
+    if gate == "delegation-revocation" and authority:
+        raise RecordError("a delegation-revocation rests on no delegation: leave out --authority")
     if gate == "delegation" and not (grants and grants.get("gates")):
         raise RecordError("a delegation says which gates it grants: pass --grant-gate")
     if gate != "delegation" and grants:
@@ -617,7 +622,7 @@ def _among(
     `option` is how its models are passed."""
     found = [*known, record]
     path = f"$.records[{len(found) - 1}]"
-    document = Document([Entry(item, f"$.records[{i}]") for i, item in enumerate(found)])
+    document = Document.of_records(found)
     problems = [
         f"{report.rule}: {report.message}" + (f"; pass {option}" if report.path == path else "")
         for check in checks

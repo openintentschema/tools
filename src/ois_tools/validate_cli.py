@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="PROFILE",
-        help="also check this profile, by URI or name (regulated/v0.2, autonomy/v0.1); "
+        help="also check this profile, by URI or name (regulated/v0.3, autonomy/v0.2); "
         "records may list it too",
     )
     args = parser.parse_args(argv)

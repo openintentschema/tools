@@ -5,6 +5,38 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.19.0 (2026-12-30)
+
+Draft 7 of the specification, which is version 0.3: records carry `"ois": "0.3"`, and the
+passport predicate type, the schema `$id` and the coverage method URI end in `v0.3`. Records and
+passports of version 0.2 are rejected; check them with `ois-tools` 0.17 or 0.18.
+
+- R21, declared coverage: `ois validate` compares the coverage a passport declares under the
+  method of Appendix D with the one its records show, and reports a difference, an unknown name
+  or a `subject` the passport does not list as a violation. Attested coverage is checked only when
+  every signature of the passport is verified, and nothing is checked while the passport lists
+  external `bundles`; both are reported as info. `ois sign` refuses a passport that breaks R21.
+- `ois coverage` follows R21 and shows the coverage declared for one intent (`subject`). A declared
+  value agrees within half a unit of its last decimal place, so 0.37 and 0.38 both agree with
+  0.375. Attested coverage of a passport without verified signatures is shown as not checked;
+  before, a difference there made the command fail. Coverage declared without a criterion in
+  scope now fails.
+- R20, restated criteria: evidence carries over to a criterion that restates an earlier one with
+  `restates`, also through several versions; R4 and coverage follow it. `ois intent compare` shows
+  such a criterion as restated, `ois intent approve` refuses a `restates` that breaks R20, and
+  `ois intent next` leaves it out of the new draft. Between versions that do not follow each other,
+  `compare` says that a version in between may restate a changed criterion.
+- R18, withdrawing a delegation: `ois record decision --gate delegation-revocation` with
+  `--rationale`; a decision made under the delegation from then on is refused.
+- R10: the `subject` of a measurement and the `restates` of a criterion are references that must
+  resolve.
+- `ois passport build --per-intent` declares the coverage of each listed intent as well. The
+  release subject is the build of the latest release decision that covers the statement's
+  subjects; the command refuses to declare coverage for another build.
+- Profiles: `regulated/v0.3` replaces `regulated/v0.2`, and `autonomy/v0.2` replaces
+  `autonomy/v0.1`; their rules are unchanged.
+- SARIF output describes R20 and R21.
+
 ## 0.18.1 (2026-12-15)
 
 - `ois coverage`: a declared value is compared at two decimals or more. Before, a value

@@ -9,9 +9,10 @@ from typing import Any
 
 import yaml
 
-from ois_tools.authoring import AuthoringError, load
+from ois_tools.authoring import AuthoringError, files, load
 from ois_tools.cucumber import CucumberError, draft_intent
 from ois_tools.intents import IntentError, approve, compare, file_stem, next_version, seal
+from ois_tools.passports import PassportError, collect
 from ois_tools.records import KEY_PATTERN
 
 EXIT_OK = 0
@@ -19,6 +20,7 @@ EXIT_ERROR = 2
 
 MEANING = {
     "unchanged": "unchanged, evidence carries over",
+    "restated": "restated, evidence carries over",
     "changed": "changed, evidence is stale",
     "added": "added, needs evidence",
     "removed": "removed",
@@ -78,13 +80,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "seal":
             _emit(seal(load(args.file)), args.output)
         elif args.command == "approve":
+            intent = load(args.file)
             approved, decision = approve(
-                load(args.file),
+                intent,
                 decided_by=args.by,
                 decided_at=_moment(args.at),
                 decision_id=args.decision_id,
                 policy=args.policy,
                 policy_version=args.policy_version,
+                known=_known(args.output_dir) if _restates(intent) else (),
             )
             stem = file_stem(approved)
             _emit(approved, args.output_dir / "intents" / f"{stem}.ois.json")
@@ -108,12 +112,24 @@ def main(argv: list[str] | None = None) -> int:
             draft = next_version(load(args.file), created_at=_moment(args.at))
             _emit(draft, args.output_dir / "intents" / f"{file_stem(draft)}.ois.yaml")
         else:
-            for key, change in compare(load(args.old), load(args.new)):
-                print(f"{key}: {MEANING[change]}")
-    except (OSError, AuthoringError, IntentError, CucumberError) as error:
+            old, new = load(args.old), load(args.new)
+            for key, change in compare(old, new):
+                between = change == "changed" and new["version"] - old["version"] > 1
+                unless = " unless a version in between restates it" if between else ""
+                print(f"{key}: {MEANING[change]}{unless}")
+    except (OSError, AuthoringError, IntentError, CucumberError, PassportError) as error:
         print(f"ois intent: {error}", file=sys.stderr)
         return EXIT_ERROR
     return EXIT_OK
+
+
+def _restates(intent: Any) -> bool:
+    return isinstance(intent, dict) and any("restates" in c for c in intent.get("criteria", []))
+
+
+def _known(output_dir: Path) -> list[dict[str, Any]]:
+    """The records in the output directory: the versions a criterion may restate."""
+    return collect(load(path) for path in files([output_dir])) if output_dir.is_dir() else []
 
 
 def _emit(record: dict[str, Any], path: Path | None) -> None:

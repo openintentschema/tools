@@ -84,7 +84,7 @@ def test_seal_computes_section_6_4_digests() -> None:
 
 def test_seal_adds_the_constant_fields() -> None:
     sealed = seal(intent())
-    assert (sealed["ois"], sealed["type"]) == ("0.2", "intent")
+    assert (sealed["ois"], sealed["type"]) == ("0.3", "intent")
 
 
 def test_seal_does_not_change_its_input() -> None:
@@ -112,7 +112,7 @@ def test_approved_records_pass_r1_and_r17_in_a_bundle() -> None:
     approved, decision = approve(intent(), decided_by=PO, decided_at=AT)
     actors = [
         {
-            "ois": "0.2",
+            "ois": "0.3",
             "type": "actor",
             "id": PO,
             "createdAt": "2026-09-01T08:00:00Z",
@@ -120,7 +120,7 @@ def test_approved_records_pass_r1_and_r17_in_a_bundle() -> None:
             "name": "PO 7f3a",
         },
         {
-            "ois": "0.2",
+            "ois": "0.3",
             "type": "actor",
             "id": f"{NS}/actors/requirement-agent",
             "createdAt": "2026-09-01T08:00:00Z",
@@ -130,7 +130,7 @@ def test_approved_records_pass_r1_and_r17_in_a_bundle() -> None:
         },
     ]
     bundle = {
-        "ois": "0.2",
+        "ois": "0.3",
         "type": "bundle",
         "id": f"{NS}/bundles/B-1",
         "createdAt": "2026-10-14T11:00:00Z",
@@ -208,6 +208,37 @@ def test_compare_tells_which_evidence_carries_over() -> None:
     ]
 
 
+def restated(old: Any, statement: str, **changes: Any) -> Any:
+    """The next version, whose AC-1 keeps its meaning in other words."""
+    new = next_version(old, created_at=AT)
+    new["criteria"][0] |= {
+        "statement": statement, "restates": f"{old['id']}@{old['version']}#AC-1", **changes
+    }  # fmt: skip
+    return new
+
+
+def test_compare_knows_a_restated_criterion() -> None:
+    old = seal(intent())
+    assert compare(old, restated(old, "The same in other words"))[0] == ("AC-1", "restated")
+    other_kind = restated(old, "The same in other words", kind="non-functional")
+    assert compare(old, other_kind)[0] == ("AC-1", "changed")
+
+
+def test_the_next_version_restates_nothing_yet() -> None:
+    second = restated(seal(intent()), "The same in other words")
+    assert "restates" not in next_version(second, created_at=AT)["criteria"][0]
+
+
+def test_approve_refuses_a_restatement_that_breaks_r20() -> None:
+    old = seal(intent())
+    approve(restated(old, "In other words"), decided_by=PO, decided_at=AT, known=[old])
+    changed = restated(old, "In other words", kind="non-functional")
+    with pytest.raises(IntentError, match=r"R20.*kind"):
+        approve(changed, decided_by=PO, decided_at=AT, known=[old])
+    with pytest.raises(IntentError, match=r"R20.*not in an earlier version"):
+        approve(restated(old, "x", restates=f"{old['id']}@2#AC-1"), decided_by=PO, decided_at=AT)
+
+
 def test_criticality_does_not_make_evidence_stale() -> None:
     old = intent()
     new = next_version(old, created_at=AT)
@@ -268,6 +299,45 @@ def test_cli_compare(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
         "AC-1: unchanged, evidence carries over",
         "NFR-1: changed, evidence is stale",
     ]
+
+
+def test_cli_compare_across_versions_does_not_call_evidence_stale(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new = tmp_path / "v3.ois.yaml"
+    new.write_text(
+        INTENT_YAML.replace("version: 1", "version: 3").replace(
+            "500 milliseconds", "300 milliseconds"
+        )
+    )
+    assert main(["compare", str(write(tmp_path)), str(new)]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == (
+        "NFR-1: changed, evidence is stale unless a version in between restates it"
+    )
+
+
+def test_cli_compare_names_a_restated_criterion(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = tmp_path / "v1.json"
+    old.write_text(json.dumps(seal(intent())))
+    new = tmp_path / "v2.json"
+    new.write_text(json.dumps(restated(intent(), "In other words")))
+    assert main(["compare", str(old), str(new)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "AC-1: restated, evidence carries over"
+
+
+def test_cli_approve_checks_a_restatement_against_the_records(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / ".ois"
+    assert main(["approve", str(write(tmp_path)), "--by", PO, "--output-dir", str(out)]) == 0
+    changed = tmp_path / "v2.json"
+    changed.write_text(json.dumps(restated(intent(), "Other words", kind="non-functional")))
+    capsys.readouterr()
+    assert main(["approve", str(changed), "--by", PO, "--output-dir", str(out)]) == 2
+    assert "R20" in capsys.readouterr().err
+    assert not list((out / "intents").glob("*-v2*"))
 
 
 def test_cli_reports_authoring_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

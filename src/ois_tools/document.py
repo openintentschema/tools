@@ -19,6 +19,13 @@ REFERENCE_FIELDS = {
     "finding": ("criterion", "intent", "subject", "reportedBy", "resolvedBy", "supersedes"),
 }
 PASSPORT_REFERENCE_FIELDS = ("intents", "scope", "issuedBy")
+# a reference in each item of a list: the list and the field
+NESTED_REFERENCES = {
+    "intent": ("criteria", "restates"),
+    "evidence": ("measures", "subject"),
+    "decision": ("assessments", "subject"),
+}
+PASSPORT_NESTED_REFERENCE = ("assessments", "subject")
 
 
 @dataclass(frozen=True)
@@ -72,6 +79,7 @@ class Document:
     subjects: list[dict[str, str]] = field(default_factory=list)
     signers: Signers = NOBODY  # who signed the envelope around it, as verified
     enveloped: bool = False  # in a DSSE envelope or Sigstore bundle with a signature
+    verified: bool = False  # and every signature of it is verified
     _by_id: dict[str, list[Entry]] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -80,7 +88,12 @@ class Document:
 
     @classmethod
     def of(
-        cls, document: Record, *, signers: Signers = NOBODY, enveloped: bool = False
+        cls,
+        document: Record,
+        *,
+        signers: Signers = NOBODY,
+        enveloped: bool = False,
+        verified: bool = False,
     ) -> "Document":
         """The records of a single record, bundle or passport; `signers` signed its envelope."""
         if document.get("_type") == STATEMENT_TYPE:
@@ -93,10 +106,15 @@ class Document:
             ]
             entries = _entries(predicate["records"], "$.predicate.records")
             return cls(entries, passport=predicate, subjects=subjects, signers=signers,
-                       enveloped=enveloped)  # fmt: skip
+                       enveloped=enveloped, verified=verified)  # fmt: skip
         if document["type"] == "bundle":
             return cls(_entries(document["records"], "$.records"), signers=signers)
         return cls([Entry(document, "$")], container=False, signers=signers)
+
+    @classmethod
+    def of_records(cls, records: list[Record], *, signers: Signers = NOBODY) -> "Document":
+        """Records at hand that no bundle or passport holds yet."""
+        return cls(_entries(records, "$.records"), signers=signers)
 
     def resolve(self, reference: str) -> list[Entry]:
         """Every record a reference names; more than one only for records in several states."""
@@ -118,9 +136,13 @@ class Document:
     def references(self) -> Iterator[Reference]:
         """Every reference in the document, in document order."""
         for entry in self.entries:
-            yield from _references(entry.record, REFERENCE_FIELDS[entry.record["type"]], entry.path)
+            kind = entry.record["type"]
+            yield from _references(entry.record, REFERENCE_FIELDS[kind], entry.path)
+            if kind in NESTED_REFERENCES:
+                yield from _nested(entry.record, *NESTED_REFERENCES[kind], entry.path)
         if self.passport is not None:
             yield from _references(self.passport, PASSPORT_REFERENCE_FIELDS, "$.predicate")
+            yield from _nested(self.passport, *PASSPORT_NESTED_REFERENCE, "$.predicate")
 
 
 def _entries(records: list[Record], path: str) -> list[Entry]:
@@ -135,3 +157,9 @@ def _references(record: Record, fields: tuple[str, ...], path: str) -> Iterator[
         elif isinstance(value, list):
             for index, item in enumerate(value):
                 yield Reference(item, f"{path}.{name}[{index}]")
+
+
+def _nested(record: Record, items: str, field: str, path: str) -> Iterator[Reference]:
+    for index, item in enumerate(record.get(items, [])):
+        if field in item:
+            yield Reference(item[field], f"{path}.{items}[{index}].{field}")

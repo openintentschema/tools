@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from ois_tools import validate
+from ois_tools.coverage import passport_coverage
 from ois_tools.keyless import load_trusted_roots
 from ois_tools.signing import load_public_key
 
@@ -15,7 +16,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 IMPLEMENTED = {
     "schema",
     "signature",
-    *(f"R{n}" for n in range(1, 20) if n not in (6, 7)),
+    *(f"R{n}" for n in range(1, 22) if n not in (6, 7)),
     *(f"regulated/P{n}" for n in range(1, 5)),
     "autonomy/A1",
 }
@@ -33,6 +34,20 @@ def test_fixture(entry: dict[str, Any]) -> None:
     result = validate(document, trusted_keys=TRUSTED, trusted_roots=ROOTS)
     reported = {(r.rule, str(r.level)) for r in result.reports}
     assert reported == expected, entry["description"]
+
+
+COVERED = [entry for entry in MANIFEST if "coverage" in entry]
+
+
+@pytest.mark.parametrize("entry", COVERED, ids=[entry["path"] for entry in COVERED])
+def test_coverage_of_a_fixture(entry: dict[str, Any]) -> None:
+    document = json.loads((FIXTURES / entry["path"]).read_text(encoding="utf-8"))
+    result = passport_coverage(document, TRUSTED, ROOTS)
+    each = result.per_intent()
+    found = result.measurements()
+    if any("subject" in expected for expected in entry["coverage"]):
+        found += [m for intent, part in each.items() for m in part.measurements(intent)]
+    assert [{k: v for k, v in m.items() if k != "method"} for m in found] == entry["coverage"]
 
 
 def test_every_fixture_is_in_the_manifest() -> None:

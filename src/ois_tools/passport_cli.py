@@ -65,6 +65,11 @@ def main(argv: list[str] | None = None) -> int:
         help="leave out the intent coverage of Appendix D (assessments)",
     )
     building.add_argument(
+        "--per-intent",
+        action="store_true",
+        help="also declare the coverage of each listed intent on its own, with its subject",
+    )
+    building.add_argument(
         "--sign",
         action="append",
         default=[],
@@ -110,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
             release_outcome=args.release_outcome,
             release_decision_id=args.release_decision_id,
             assess_coverage=not args.no_coverage,
+            per_intent=args.per_intent,
             signers=Signers(
                 keyids=frozenset(key_id(key.public_key()) for key in keys),
                 identities=frozenset(_identity(text) for text in args.keyless_signer),

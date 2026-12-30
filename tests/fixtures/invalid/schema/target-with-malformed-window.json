@@ -1,5 +1,5 @@
 {
-  "ois": "0.2",
+  "ois": "0.3",
   "type": "intent",
   "id": "https://ois.acme.example/intents/INT-142",
   "createdAt": "2026-10-14T09:12:00Z",
@@ -53,6 +53,6 @@
     }
   ],
   "digest": {
-    "sha256": "26ecd9811d081534ce99f0fa289f4428d4a30c4c3915701a9aaa2cd20242d6d1"
+    "sha256": "19dd0e8c6afcebe954cf0ec87d9e0800ad168625f5cd767c6f0d911388322fc2"
   }
 }

@@ -1,10 +1,12 @@
 """Seal, approve, version and compare intents (sections 6.3 and 6.4, R1)."""
 
 import copy
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from ois_tools import digests
+from ois_tools import digests, rules
+from ois_tools.document import Document
 from ois_tools.schema import OIS_VERSION
 from ois_tools.validator import validate
 
@@ -34,8 +36,10 @@ def approve(
     decision_id: str | None = None,
     policy: str | None = None,
     policy_version: str | None = None,
+    known: Iterable[Record] = (),
 ) -> tuple[Record, Record]:
-    """The approved intent and its intent-approval decision, bound by the intent's digest."""
+    """The approved intent and its intent-approval decision, bound by the intent's digest. A
+    criterion whose `restates` breaks R20 among the `known` records is refused."""
     prepared = _prepare(intent)
     if prepared.get("status") == "withdrawn":
         raise IntentError("a withdrawn intent cannot be approved; create the next version")
@@ -50,6 +54,7 @@ def approve(
             "its content. Approved intents never change; create the next version instead."
         )
     approved = seal({**prepared, "status": "approved"})
+    _check_restatements(approved, known)
     at = _timestamp(decided_at)
     decision: Record = {
         "ois": OIS_VERSION,
@@ -73,7 +78,8 @@ def approve(
 
 
 def next_version(intent: Record, *, created_at: datetime) -> Record:
-    """A draft of the following version that supersedes this one, without digests."""
+    """A draft of the following version that supersedes this one, without digests and without
+    `restates`: a criterion left as it is carries over by its digest."""
     current = _prepare(intent)
     following = copy.deepcopy(current)
     following["version"] = current["version"] + 1
@@ -83,19 +89,26 @@ def next_version(intent: Record, *, created_at: datetime) -> Record:
     following.pop("digest", None)
     for criterion in following["criteria"]:
         criterion.pop("digest", None)
+        criterion.pop("restates", None)
     return following
 
 
 def compare(old: Record, new: Record) -> list[tuple[str, str]]:
-    """Per criterion key: unchanged (evidence carries over), changed, removed or added."""
-    before = {c["key"]: digests.criterion_sha256(c) for c in _prepare(old)["criteria"]}
-    after = {c["key"]: digests.criterion_sha256(c) for c in _prepare(new)["criteria"]}
+    """Per criterion key: unchanged or restated (evidence carries over), changed, removed or
+    added."""
+    before = {c["key"]: c for c in _prepare(old)["criteria"]}
+    after = {c["key"]: c for c in _prepare(new)["criteria"]}
     result = []
-    for key, digest in before.items():
+    for key, was in before.items():
         if key not in after:
             result.append((key, "removed"))
+        elif digests.criterion_sha256(was) == digests.criterion_sha256(after[key]):
+            result.append((key, "unchanged"))
         else:
-            result.append((key, "unchanged" if after[key] == digest else "changed"))
+            restated = after[key].get("restates") == f"{_versioned(old)}#{key}" and all(
+                was.get(name) == after[key].get(name) for name in ("kind", "target")
+            )
+            result.append((key, "restated" if restated else "changed"))
     result.extend((key, "added") for key in after if key not in before)
     return result
 
@@ -122,6 +135,18 @@ def _check(record: Record) -> None:
     if problems:
         details = "; ".join(f"{r.path}: {r.message}" for r in problems)
         raise IntentError(f"{record['type']} does not conform: {details}")
+
+
+def _check_restatements(intent: Record, known: Iterable[Record]) -> None:
+    records = [*known, intent]
+    path = f"$.records[{len(records) - 1}]"
+    problems = [
+        f"R20: {report.message}"
+        for report in rules.r20_restatement(Document.of_records(records))
+        if report.level == "violation" and report.path.startswith(path)
+    ]
+    if problems:
+        raise IntentError("; ".join(problems))
 
 
 def _versioned(intent: Record) -> str:
