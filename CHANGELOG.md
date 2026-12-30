@@ -11,6 +11,8 @@ during 0.x any release may change behaviour.
   code and tests, built and tested the package and approved the release. Below it stands each
   requirement with its result, with links to the code and the test. All of it is made from the
   signed passport.
+- People who wrote code can be named in the passport, under a pseudonym: `[[contributors]]` in
+  `release-passport.toml`.
 - `ois junit` also reads the tests outside of `describe` in a report of the test runner of Node.js
   (`node --test --test-reporter=junit`). They stand outside of a `testsuite` and were left out
   without a message.
