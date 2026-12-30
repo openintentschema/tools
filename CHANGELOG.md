@@ -5,6 +5,10 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+- Each release is published on GitHub as well, with a signed Quality Passport for the wheel and
+  the sdist: what the validator has to do, how the conformance tests of this wheel ended and who
+  approved the release. The README shows how to verify it.
+
 ## 0.19.0 (2026-12-30)
 
 Draft 7 of the specification, which is version 0.3: records carry `"ois": "0.3"`, and the

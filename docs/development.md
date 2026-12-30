@@ -15,8 +15,9 @@ uv run mypy src tests scripts        # strict
 ```
 
 CI (`.github/workflows/checks.yml`) runs the same on Python 3.13, 3.14 and 3.15, plus a job that
-checks the copies from the specification (below), one that builds the container image and runs
-commands in it without network, and one that installs `ois` with the setup action. Locally:
+checks the copies from the specification (below), one that builds the passport of a release and
+signs it with a throwaway key, one that builds the container image and runs commands in it without
+network, and one that installs `ois` with the setup action. Locally:
 
 ```bash
 docker build -t ois-tools:dev .
@@ -37,6 +38,8 @@ tests/
   test_*.py          unit tests per module; test_robustness.py points references anywhere
 scripts/sync_spec.py copies schema, examples and fixtures from the specification
 spec.lock            the specification commit the copies come from
+scripts/release_passport.py  records a release for its passport (architecture.md)
+.ois/                the project's own records: actors, the intent of the validator, its approval
 docs/                this file and architecture.md
 .github/             CI and release workflows, the setup action (actions/setup), templates,
                      contributing guide, Code of Conduct, security policy
@@ -74,6 +77,9 @@ change starts there:
    resolved record's `type` before reading its fields, and skip what an unresolved reference
    hides (R10 reports it).
 4. **Enable** a new rule in `IMPLEMENTED` once its fixtures pass.
+5. **Require** it: `tests/test_release_records.py` now asks for a criterion. `ois intent next`
+   drafts the next version of the intent in `.ois/intents/`, and the maintainer approves it with
+   `ois intent approve`, with `OIS_NAMESPACE=https://openintentschema.io/records/tools`.
 
 A bug that is not a question of reading the specification gets a unit test here first, then the
 fix.
@@ -85,8 +91,16 @@ fix.
    `.gitlab/ci/ois.gitlab-ci.yml`; `tests/test_ci_templates.py` checks that they agree. The
    version also stands in the README (image tags, action ref, GitLab include URL) and in the
    header comment of the GitLab template; then run `uv lock`.
-2. Merge to `main` and wait for CI.
-3. Push a tag: `git tag v<version> && git push origin v<version>`.
+2. Say who wrote what: `[tool.release-passport]` in `pyproject.toml` names the version of the agent
+   that made the latest change and every model that took part. A new version or model first gets
+   its record with `ois record actor` (`OIS_NAMESPACE=https://openintentschema.io/records/tools`).
+   A known defect of the validator is recorded with `ois record finding` while it is open.
+3. Merge to `main` and wait for CI.
+4. Rehearse if the release jobs, `scripts/release_passport.py` or `.ois/` changed: *Actions →
+   Publish to PyPI and the container registry → Run workflow* on `main`, then approve
+   `rehearsal`. It ends with `check` and publishes no package and no release; the signature is
+   entered in the public transparency log all the same.
+5. Push a tag: `git tag v<version> && git push origin v<version>`, and approve `pypi`.
 
 The workflow `.github/workflows/release.yml` checks that tag and version match, builds the
 package, smoke-tests the installed wheel and publishes to PyPI with trusted publishing: no
@@ -98,6 +112,24 @@ from PyPI with the setup action. The
 `pypi` environment asks a maintainer to approve each release and accepts only tags `v*`
 (*Settings → Environments → pypi*). A published version cannot be replaced; fix forward with a
 new version.
+
+Beside it, the workflow publishes the signed passport of the release as a GitHub release (reasons
+and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For that:
+
+- **Approve `pypi` as the person in the secret `RELEASE_APPROVER`.** A release that an
+  administrator lets through without a review gets no passport.
+- **If a job fails after the approval,** choose *Re-run failed jobs*, never *Re-run all jobs*:
+  GitHub no longer returns the approval once a run has a second attempt.
+- **If a run fails before the approval,** nothing is published yet: delete the tag, push it again
+  and approve the new run, for the same reason.
+- **The pseudonym `maintainer-7d31` is no secret.** Whoever looks at `MAINTAINERS.md` and at the
+  reviews on GitHub can resolve it. It keeps names out of records, which never change.
+
+Set once, on GitHub in *Settings*: the secret `RELEASE_APPROVER` with the login of the maintainer
+(*Secrets and variables → Actions*), the environment `rehearsal` with the same person as required
+reviewer (*Environments*), and *Enable release immutability* (*General → Releases*). On PyPI, the
+trusted publisher names the environment `pypi`; otherwise every job with `id-token: write` could
+publish.
 
 The first image push created the package on GitHub as private; it was made public once under
 *Packages → ois-tools → Package settings → Change visibility* and is linked to this repository

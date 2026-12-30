@@ -30,10 +30,10 @@ def test_the_committed_records_conform() -> None:
 
 
 def test_the_intent_has_a_criterion_for_each_rule_the_validator_implements() -> None:
-    [intent] = [r for r in committed() if r["type"] == "intent"]
+    [latest] = latest_approved(committed())
+    [intent] = [r for r in committed() if records.reference(r) == latest]
     core = {rule for rule in IMPLEMENTED if "/" not in rule}  # without the profiles
     assert {c["key"] for c in intent["criteria"]} == core | {"valid"}
-    assert latest_approved(committed()) == [f"{intent['id']}@{intent['version']}"]
 
 
 def test_producer_and_models_are_committed_actors() -> None:
