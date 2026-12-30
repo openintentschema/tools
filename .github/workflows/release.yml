@@ -85,10 +85,10 @@ jobs:
   publish:
     name: Publish with trusted publishing
     needs: [build, evidence]
-    # a problem with the records does not stop PyPI, a failed conformance test does
+    # PyPI needs the conformance tests to have passed, not the records
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success'
-      && needs.evidence.outputs.conformance != 'failed' }}
+      && needs.evidence.outputs.conformance == 'passed' }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -107,7 +107,7 @@ jobs:
     needs: [build, evidence]
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.build.result == 'success'
-      && needs.evidence.outputs.conformance != 'failed' }}
+      && needs.evidence.outputs.conformance == 'passed' }}
     runs-on: ubuntu-latest
     environment: rehearsal
     permissions: {}
@@ -131,11 +131,11 @@ jobs:
           API: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           for _ in 1 2 3 4 5; do
-            gh api "$API/approvals" > approvals.json || echo "[]" > approvals.json
-            if [ "$(jq length approvals.json)" -gt 0 ]; then break; fi
+            if gh api "$API/approvals" > approvals.json && [ "$(jq length approvals.json)" -gt 0 ] \
+              && gh api "$API/jobs?filter=latest&per_page=100" > jobs.json; then exit 0; fi
             sleep 10
           done
-          gh api "$API/jobs?filter=latest&per_page=100" > jobs.json
+          echo "::error::GitHub returned no approval of this run"; exit 1
       - name: Keep the outcome and the time, not the login
         env:
           RELEASE_APPROVER: ${{ secrets.RELEASE_APPROVER }}

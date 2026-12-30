@@ -39,7 +39,7 @@ def test_the_intent_has_a_criterion_for_each_rule_the_validator_implements() -> 
 def test_producer_and_models_are_committed_actors() -> None:
     kinds = {records.reference(r): r["kind"] for r in committed() if r["type"] == "actor"}
     assert kinds[SETTINGS["producer"]] == "agent"
-    assert [kinds[model] for model in SETTINGS["models"]] == ["model", "model"]
+    assert {kinds[model] for model in SETTINGS["models"]} == {"model"}
     assert SETTINGS["authorship"]
 
 

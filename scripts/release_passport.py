@@ -264,16 +264,25 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _evidence(args: argparse.Namespace) -> None:
+    tested = False
+
     def run_suite(report: Path) -> bool:
-        passed = conformance_tests(report)
-        _output("conformance", "passed" if passed else "failed")  # known even if recording fails
+        nonlocal tested
+        passed, tested = conformance_tests(report), True
+        _output("conformance", "passed" if passed else "failed")
         return passed
 
-    if args.sums.read_text(encoding="utf-8") != checksums(args.dist):
-        raise ReleaseError(f"the files in {args.dist} differ from {args.sums}")
-    bundle, _ = evidence(Path(), args.dist, _target(args), run_suite)
-    _write(args.output, bundle)
-    _output("build", release_build(bundle["records"])["id"])
+    try:
+        if args.sums.read_text(encoding="utf-8") != checksums(args.dist):
+            raise ReleaseError(f"the files in {args.dist} differ from {args.sums}")
+        bundle, _ = evidence(Path(), args.dist, _target(args), run_suite)
+        _write(args.output, bundle)
+        _output("build", release_build(bundle["records"])["id"])
+    except Exception:
+        if not tested:  # PyPI waits for the tests, not for the records
+            with tempfile.TemporaryDirectory() as folder:
+                run_suite(Path(folder) / "report.xml")
+        raise
 
 
 def _approval(args: argparse.Namespace) -> None:

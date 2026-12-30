@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import subprocess
+import tomllib
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -168,14 +169,14 @@ def test_the_results_are_later_than_the_build(recorded: dict[str, Any]) -> None:
 
 
 def test_code_and_test_name_their_producer_models_and_authorship(recorded: dict[str, Any]) -> None:
-    actors = "https://openintentschema.io/records/tools/actors"
+    settings = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["release-passport"]
     [code], [test] = of(recorded, "artifact", "code"), of(recorded, "artifact", "test")
     for artifact in (code, test):
-        assert artifact["producedBy"].startswith(f"{actors}/claude-code@")
-        assert artifact["models"] == [f"{actors}/claude-fable@5.2", f"{actors}/claude-opus@5.6"]
-        assert (
-            "several versions" in artifact["extensions"]["io.openintentschema.tools"]["authorship"]
-        )
+        assert artifact["producedBy"] == settings["producer"]
+        assert artifact["models"] == settings["models"]
+        assert artifact["extensions"] == {
+            "io.openintentschema.tools": {"authorship": settings["authorship"]}
+        }
 
 
 def test_a_rehearsal_cannot_pass_for_a_release(repo: Path, dist: Path) -> None:
@@ -257,6 +258,7 @@ def test_files_that_differ_from_the_checksums_are_refused(
     assert run_evidence(job, dist) == 1
     assert "differ" in capsys.readouterr().err
     assert not (job / "bundle.json").exists()
+    assert (job / "output").read_text() == "conformance=passed\n"  # the tests ran all the same
 
 
 # --- approval ---------------------------------------------------------------------------------
@@ -337,11 +339,17 @@ def test_the_command_never_prints_a_login(
 # --- passport ---------------------------------------------------------------------------------
 
 
+def reported(document: dict[str, Any], **trusted: Any) -> set[tuple[str, str]]:
+    """The reports without R13: an open finding in `.ois/` is stated, not an error."""
+    found = {(r.rule, str(r.level)) for r in validate(document, **trusted).reports}
+    return found - {("R13", "warning")}
+
+
 def test_the_passport_conforms_and_declares_a_coverage_of_zero(
     recorded: dict[str, Any], dist: Path
 ) -> None:
     result = passport(recorded, checksums(dist), GRANTED, RELEASE)
-    assert [(r.rule, r.level) for r in validate(result).reports] == [("R21", "info")]  # unsigned
+    assert reported(result) == {("R21", "info")}  # not signed yet
     declared = {m["name"]: m["value"] for m in result["predicate"]["assessments"]}
     assert declared["intentCoverage"] == 0
     assert result["subject"] == [
@@ -396,4 +404,4 @@ def test_the_command_writes_the_passport_its_predicate_and_a_trial_signature(
     signed = json.loads((job / "passport.json").read_text())
     opened = open_envelope(signed, [load_public_key(public)])
     assert opened.payload["predicate"] == json.loads((job / "predicate.json").read_text())
-    assert validate(signed, trusted_keys=[load_public_key(public)]).reports == []
+    assert reported(signed, trusted_keys=[load_public_key(public)]) == set()

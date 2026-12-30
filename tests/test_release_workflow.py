@@ -1,7 +1,11 @@
 """release.yml: who may sign and publish, what a rehearsal leaves out, and that a problem with the
 passport does not reach PyPI."""
 
+import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -76,12 +80,12 @@ def test_a_skipped_or_failed_job_does_not_skip_the_rest() -> None:
         assert required and set(required) <= set(needs(name))
 
 
-def test_a_failed_conformance_test_stops_publishing_and_a_failed_recording_does_not() -> None:
+def test_only_a_wheel_that_passed_the_conformance_tests_is_published() -> None:
     for name in ("publish", "rehearsal"):
         condition = JOBS[name]["if"]
         assert "needs.build.result == 'success'" in condition
-        assert "needs.evidence.outputs.conformance != 'failed'" in condition
-        assert "needs.evidence.result" not in condition
+        assert "needs.evidence.outputs.conformance == 'passed'" in condition
+        assert "needs.evidence.result" not in condition  # recording may fail
     assert set(needs("publish")) == {"build", "evidence"}
 
 
@@ -100,6 +104,37 @@ def test_the_approved_job_is_named_as_it_is_called() -> None:
     [step] = [step for step in JOBS["approval"]["steps"] if "approval --" in step.get("run", "")]
     for name in ("publish", "rehearsal"):
         assert JOBS[name]["name"] in step["env"]["JOB"]
+
+
+GH = """#!/bin/bash
+case "$2" in
+  */approvals) name=approvals answer='[{"state": "approved"}]' ;;
+  *) name=jobs answer='{"jobs": []}' ;;
+esac
+echo call >> "$name.calls"
+if [ "$(wc -l < "$name.calls")" -lt "$WORKS_FROM" ]; then echo '{"message": "no"}'; exit 1; fi
+echo "$answer"
+"""
+
+
+@pytest.mark.skipif(not (shutil.which("jq") and shutil.which("bash")), reason="needs jq and bash")
+@pytest.mark.parametrize(("works_from", "status"), [(1, 0), (2, 0), (99, 1)])
+def test_the_approval_is_asked_for_until_github_answers(
+    tmp_path: Path, works_from: int, status: int
+) -> None:
+    [script] = [
+        step["run"] for step in JOBS["approval"]["steps"] if "gh api" in step.get("run", "")
+    ]
+    for name, content in (("gh", GH), ("sleep", "#!/bin/bash\n")):
+        (tmp_path / name).write_text(content)
+        (tmp_path / name).chmod(0o755)
+    path = f"{tmp_path}:{os.environ['PATH']}"
+    environment = {"PATH": path, "API": "repos/x", "WORKS_FROM": str(works_from)}
+    run = subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=environment)
+    assert run.returncode == status
+    if status == 0:
+        assert json.loads((tmp_path / "approvals.json").read_text()) == [{"state": "approved"}]
+        assert json.loads((tmp_path / "jobs.json").read_text()) == {"jobs": []}
 
 
 @pytest.mark.parametrize("path", sorted(WORKFLOW.parent.glob("*.yml")), ids=lambda path: path.name)

@@ -100,7 +100,8 @@ fix.
    Publish to PyPI and the container registry → Run workflow* on `main`, then approve
    `rehearsal`. It ends with `check` and publishes no package and no release; the signature is
    entered in the public transparency log all the same.
-5. Push a tag: `git tag v<version> && git push origin v<version>`, and approve `pypi`.
+5. Push a tag: `git tag v<version> && git push origin v<version>`. Approve `pypi` once the job
+   `evidence` is green, not before.
 
 The workflow `.github/workflows/release.yml` checks that tag and version match, builds the
 package, smoke-tests the installed wheel and publishes to PyPI with trusted publishing: no
@@ -116,18 +117,25 @@ new version.
 Beside it, the workflow publishes the signed passport of the release as a GitHub release (reasons
 and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For that:
 
-- **Approve `pypi` as the person in the secret `RELEASE_APPROVER`.** A release that an
-  administrator lets through without a review gets no passport.
-- **If a job fails after the approval,** choose *Re-run failed jobs*, never *Re-run all jobs*:
-  GitHub no longer returns the approval once a run has a second attempt.
-- **If a run fails before the approval,** nothing is published yet: delete the tag, push it again
-  and approve the new run, for the same reason.
+- **Approve `pypi` as the person in the secret `RELEASE_APPROVER`.** Without the approval of that
+  person there is no passport.
+- **If `evidence` is red, reject the release.** `pypi` still asks for the approval when the tests
+  passed and only recording them failed; approving then gives a version without a passport.
+- **If `passport`, `sign`, `check`, `release`, `image` or `action` fails,** choose *Re-run failed
+  jobs*, never *Re-run all jobs*.
+- **If `build`, `evidence`, `publish` or `approval` fails,** a re-run cannot give a passport, because
+  GitHub returns no approval once a run has a second attempt. Delete the tag, push it again and
+  approve the new run. If PyPI has the files already, do so soon: two builds of one commit are
+  identical while the build backend is the same, and PyPI should accept a file it already has
+  (expected from its source, not yet tried).
 - **The pseudonym `maintainer-7d31` is no secret.** Whoever looks at `MAINTAINERS.md` and at the
   reviews on GitHub can resolve it. It keeps names out of records, which never change.
 
 Set once, on GitHub in *Settings*: the secret `RELEASE_APPROVER` with the login of the maintainer
 (*Secrets and variables → Actions*), the environment `rehearsal` with the same person as required
-reviewer (*Environments*), and *Enable release immutability* (*General → Releases*). On PyPI, the
+reviewer (*Environments*), and *Enable release immutability* (*General → Releases*). In the
+environments `pypi` and `rehearsal`, *Allow administrators to bypass configured protection rules*
+is off, so that no release goes out without a review. On PyPI, the
 trusted publisher names the environment `pypi`; otherwise every job with `id-token: write` could
 publish.
 

@@ -489,17 +489,19 @@ the passport states is true, also what looks modest.
 - **What is released** is `SHA256SUMS`, a build with wheel and sdist as inputs, so that one release
   decision covers both files (R16). They are the subjects of the statement.
 - **Who decides.** The maintainer, by approving the environment `pypi`; the pipeline records it.
-  Without an approval by the expected person there is no passport, also when an administrator lets
-  a release through. The records name a pseudonym, and `approval` passes on the outcome and the
+  Without an approval by the expected person there is no passport. What GitHub reports when an
+  administrator bypasses the review is not known, so the environments do not allow it. The records name a pseudonym, and `approval` passes on the outcome and the
   time but no login.
 - **When.** GitHub does not say when an approval was given. `decidedAt` is the start of the
   approved job, and the rationale of the decision says so.
 - **Read once.** GitHub returns no approvals once a run has a second attempt. `approval` is
-  therefore a job of its own, whose result stays when only failed jobs run again.
+  therefore a job of its own, whose result stays when only later jobs run again. If it fails
+  itself, or a job before it, only a new run helps (development.md, "Releases").
 - **Jobs apart.** A job that can sign or write runs no code of this repository; one that runs such
   code can only read. The one exception is `image`, which builds the `Dockerfile`.
-- **PyPI does not depend on the passport.** A failed conformance test stops the release, because
-  it shows a defect of the validator. An error while recording does not. Later jobs state their
+- **PyPI does not depend on the passport.** It needs the conformance tests to have passed against
+  the wheel, because a failure shows a defect of the validator. An error while recording does not
+  stop it; the tests then run all the same. Later jobs state their
   conditions with `!cancelled()`, because GitHub otherwise skips a job when any before it failed.
 - **Checked before it is published.** `check` verifies the signed file as the README describes and
   compares it with what `passport` built. A GitHub release is immutable once published, so it is
