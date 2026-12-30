@@ -61,12 +61,15 @@ def cases(report: JUnitReport, now: datetime) -> list[TestCase]:
 
 def _junit(root: ElementTree.Element, digest: str, fallback: datetime) -> list[TestCase]:
     found = []
-    for suite in root.iter("testsuite"):
+    for suite in root.iter():  # Node.js also writes tests outside of a testsuite
         observed_at = _observed_at(suite.get("timestamp"), fallback)
         for case in suite.findall("testcase"):
+            classname = case.get("classname", "")
+            if suite.tag == "testsuites" and classname == "test":  # the same in every file
+                classname = ""
             found.append(
                 TestCase(
-                    classname=case.get("classname", ""),
+                    classname=classname,
                     name=case.get("name", ""),
                     file=case.get("file"),
                     result=_junit_result(case),

@@ -1,6 +1,7 @@
 """ois junit --intent. tests/junit/: real reports of pytest 9.2.0, Vitest 5.0.5, Jest 30.5.2 with
-jest-junit 17.0.0, Playwright 1.64.1, JUnit 6.1.3 with Surefire 3.6.1 and Gradle 9.8.2, Go 1.27.3
-and .NET SDK 10.0.403 with xUnit and MSTest (failure texts shortened, paths those of a CI checkout).
+jest-junit 17.0.0, Playwright 1.64.1, Node.js 26.15.1, JUnit 6.1.3 with Surefire 3.6.1 and Gradle
+9.8.2, Go 1.27.3 and .NET SDK 10.0.403 with xUnit and MSTest (failure texts shortened, paths those
+of a CI checkout).
 Each run has AC-1 passing, AC-2 failing and a test without a key; Playwright names AC-1 by its tag
 option and JUnit AC-2 by @Tag, neither of which reaches the report. pytest-two-intents.xml: tests
 that name INT-7, INT-8 or INT-9 with the key, or no intent, in two files."""
@@ -200,6 +201,7 @@ def test_a_key_is_a_whole_word() -> None:
         ("playwright.json", "tests/rounding.spec.ts"),
         ("jest.json", "jest/rounding.test.cjs"),
         ("vitest.json", "tests/rounding.test.js"),
+        ("node.xml", "tests/rounding.test.js"),
         ("go.json", "rounding/rounding_test.go"),
         ("xunit.trx", "Billing.Tests/RoundingTests.cs"),
         ("mstest.trx", "Billing.Tests/RoundingTests.cs"),
