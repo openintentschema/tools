@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 # All ois commands, Sigstore verification included. Base images pinned by digest.
 
-FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # The wheel and the locked runtime dependencies with their hashes.
-FROM python:3.15.2-slim-trixie@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e AS build
+FROM python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
 COPY pyproject.toml uv.lock README.md LICENSE ./
@@ -12,7 +12,7 @@ COPY src ./src
 RUN uv build --wheel --out-dir /dist \
  && uv export --frozen --no-dev --extra sigstore --no-emit-project --output-file /dist/requirements.txt
 
-FROM python:3.15.2-slim-trixie@sha256:c4158543ecb725b99e57d129dfd43d761d4c43e4577b5e23326aabb223cf7f4e
+FROM python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 LABEL org.opencontainers.image.title="ois-tools" \
       org.opencontainers.image.description="Reference tools for the Open Intent Schema (OIS): validate, record and attest what was required, built and proven" \
       org.opencontainers.image.authors="Open Intent Schema editors <editors@openintentschema.io>" \

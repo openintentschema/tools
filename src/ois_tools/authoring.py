@@ -50,6 +50,7 @@ def loads_yaml(text: str) -> Any:
         for event in yaml.parse(text, Loader=_Loader):
             tag = getattr(event, "tag", None)
             if tag is not None:
+                assert event.start_mark is not None  # events of a parsed text have one
                 raise AuthoringError(
                     f"tag {tag} at {event.start_mark.line + 1}:{event.start_mark.column + 1}: "
                     "tags have no JSON equivalent (specification section 7)"
