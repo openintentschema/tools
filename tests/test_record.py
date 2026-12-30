@@ -1,5 +1,7 @@
 import hashlib
 import json
+import re
+import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +12,7 @@ import pytest
 from ois_tools import validate
 from ois_tools.intents import approve
 from ois_tools.passport_cli import main as passport_main
+from ois_tools.passports import collect
 from ois_tools.profiles import AUTONOMY
 from ois_tools.record_cli import main
 from ois_tools.records import (
@@ -88,9 +91,26 @@ def test_a_committed_file_is_located_in_git(repo: Path) -> None:
     assert record["location"] == f"git+{ORIGIN}@{commit}"
     assert record["path"] == "src/invoice.py"
     assert record["digest"] == {"sha256": digest, "gitCommit": commit}
-    assert record["id"] == f"{NS}/artifacts/invoice-py-{digest[:12]}"
+    assert re.fullmatch(rf"{NS}/artifacts/invoice-py-[0-9a-f]{{12}}", record["id"])
     assert record["createdAt"] == "2026-10-28T12:00:00Z"
     assert validate(record).conforms
+
+
+def test_records_of_one_file_differ_in_id_where_they_differ_in_content(repo: Path) -> None:
+    def recorded(path: str, at: datetime = AT) -> dict[str, Any]:
+        source = file_source(repo / path)
+        return artifact(source, kind="test", produced_by=DEV, created_at=at, namespace=NS)
+
+    first, later = recorded("src/invoice.py"), recorded("src/invoice.py", AT.replace(hour=13))
+    assert first["id"] == later["id"]
+    assert collect([later, first]) == [first]
+    (repo / "copy").mkdir()
+    shutil.copy(repo / "src" / "invoice.py", repo / "copy")
+    git(repo, "add", ".")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "copy")
+    found = [first, recorded("src/invoice.py"), recorded("copy/invoice.py")]
+    assert len({record["id"] for record in found}) == 3
+    assert collect(found) == found
 
 
 def test_a_file_outside_git_needs_a_location(tmp_path: Path) -> None:

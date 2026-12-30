@@ -399,10 +399,11 @@ actors, decisions and findings were written by hand. Design choices:
   stderr. Records go to `.ois/<type>s/` (`.ois/evidence/` for evidence), next to what `ois intent` writes, so `ois passport build
   .ois/` finds them.
 - **Ids that do not depend on the moment.** Actors are named (`actors/ci-build`, versioned by
-  `--version`); artifacts take a readable name and the start of their digest; evidence, decisions
-  and findings a hash of their content without `id` and `createdAt`. Recording the same thing twice
-  therefore lands on the same file, which is kept: records never change, and a different record
-  under an existing id is refused, as R10 would.
+  `--version`); artifacts take a readable name and the start of their digest; a file in Git and a
+  test the start of a hash of location, path and digest, because the same content stands at many
+  commits; evidence, decisions and findings a hash of their content without `id` and `createdAt`.
+  Recording the same thing twice therefore lands on the same file, which is kept: records never
+  change, and a different record under an existing id is refused, as R10 would.
 - **Git is the default location.** A file without `--location` must be committed and unchanged
   (`ls-files --error-unmatch`, `diff --quiet HEAD`), so that `sha256`, `gitCommit` and
   `git+<origin>@<HEAD>` describe the same content. The location comes from `records.location_of`,
@@ -415,6 +416,9 @@ actors, decisions and findings were written by hand. Design choices:
   4.6. For `finding-resolution` and `supersede` it applies R14: one successor per finding and a
   confirming actor who did not produce, record or decide any part of the resolution. Everything
   across records that this cannot see is left to `ois validate` and `ois passport`.
+- **Written twice, kept once.** Two runs record the same actor or commit at different moments.
+  `passports.collect` takes records that differ only in `createdAt` as one and keeps the earlier,
+  as `store` keeps the file that is there. Not so for an intent, whose digest covers `createdAt`.
 - **Bundles are self-contained.** `bundle` reuses `passports.collect` and refuses a bundle with a
   violation, typically an unresolved reference (R10).
 
