@@ -446,7 +446,7 @@ def summary(statement: Record) -> str:
         "",
         "| What | Who | When (UTC) |",
         "| --- | --- | --- |",
-        *(_row(row) for row in rows),
+        *(row(cells) for cells in rows),
         "",
         f"{code['extensions'][EXTENSION]['authorship']} The [history]({page}/commits/{commit}) "
         "names who committed each change.",
@@ -462,7 +462,7 @@ def summary(statement: Record) -> str:
         "| Requirement | What it says | Result |",
         "| --- | --- | --- |",
         *(
-            _row(
+            row(
                 (
                     stated["key"],
                     stated["statement"],
@@ -481,7 +481,7 @@ def _criteria(listed: Iterable[Record]) -> list[tuple[str, Record]]:
     return [(f"{records.reference(i)}#{c['key']}", c) for i in listed for c in i["criteria"]]
 
 
-def _row(cells: Iterable[str]) -> str:
+def row(cells: Iterable[str]) -> str:
     """A row of a Markdown table: one line, without columns or HTML of its own."""
     safe = (" ".join(cell.split()).replace("|", "\\|").replace("<", "&lt;") for cell in cells)
     return f"| {' | '.join(safe)} |"
