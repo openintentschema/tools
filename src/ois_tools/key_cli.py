@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from ois_tools.report import note, say
 from ois_tools.signing import SigningError, generate_key, load_public_key
 
 EXIT_OK = 0
@@ -27,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "id":
-            print(load_public_key(args.file.read_bytes()).keyid)
+            say(load_public_key(args.file.read_bytes()).keyid)
             return EXIT_OK
         private_pem, public_pem, keyid = generate_key()
         private = args.output_dir / f"{args.name}.key"
@@ -40,10 +41,10 @@ def main(argv: list[str] | None = None) -> int:
             handle.write(private_pem)
         public.write_bytes(public_pem)
     except (OSError, SigningError) as error:
-        print(f"ois key: {error}", file=sys.stderr)
+        note(f"ois key: {error}")
         return EXIT_USAGE
-    print(f"ois key: wrote {private} (keep it secret) and {public}", file=sys.stderr)
-    print(keyid)
+    note(f"ois key: wrote {private} (keep it secret) and {public}")
+    say(keyid)
     return EXIT_OK
 
 

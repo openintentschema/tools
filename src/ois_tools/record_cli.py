@@ -16,6 +16,7 @@ from ois_tools import records
 from ois_tools.authoring import AuthoringError, files, load
 from ois_tools.passports import PassportError, collect
 from ois_tools.records import RecordError
+from ois_tools.report import note, say
 from ois_tools.signing import SigningError, load_public_key
 from ois_tools.validator import validate
 
@@ -40,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
                 namespace=args.namespace,
             )
             for report in validate(made).reports:
-                print(f"ois record: {report}", file=sys.stderr)
+                note(f"ois record: {report}")
             text = json.dumps(made, indent=2, ensure_ascii=False) + "\n"
             if args.output:
                 args.output.write_text(text, encoding="utf-8")
@@ -48,12 +49,12 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stdout.write(text)
             return EXIT_OK
         record = COMMANDS[args.command](args, at)
-        print(_store(record, args.output_dir))
+        say(_store(record, args.output_dir))
     except RecordError as error:
-        print(f"ois record: {error}", file=sys.stderr)
+        note(f"ois record: {error}")
         return EXIT_REFUSED
     except (OSError, AuthoringError, PassportError, SigningError, ValueError) as error:
-        print(f"ois record: {error}", file=sys.stderr)
+        note(f"ois record: {error}")
         return EXIT_USAGE
     return EXIT_OK
 
@@ -203,7 +204,7 @@ COMMANDS = {
 
 def _store(record: dict[str, Any], output_dir: Path) -> str:
     path, written = records.store(record, output_dir)
-    print(f"ois record: {'wrote' if written else 'unchanged'} {path}", file=sys.stderr)
+    note(f"ois record: {'wrote' if written else 'unchanged'} {path}")
     return records.reference(record)
 
 

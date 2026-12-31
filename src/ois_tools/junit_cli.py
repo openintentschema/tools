@@ -16,6 +16,7 @@ from ois_tools.formats import JUnitReport
 from ois_tools.junit import Options, record_run, to_bundle
 from ois_tools.passports import PassportError, collect
 from ois_tools.records import KEY_PATTERN, RecordError
+from ois_tools.report import note
 from ois_tools.validator import validate
 
 EXIT_OK = 0
@@ -95,13 +96,13 @@ def _bundle(args: argparse.Namespace) -> int:
         )
         bundle = to_bundle(reports, options)
     except (OSError, ParseError, ValueError) as error:
-        print(f"ois junit: {error}", file=sys.stderr)
+        note(f"ois junit: {error}")
         return EXIT_USAGE
 
     result = validate(bundle)
     if not result.conforms:
         for report in result.reports:
-            print(f"ois junit: {report}", file=sys.stderr)
+            note(f"ois junit: {report}")
         return EXIT_INVALID
 
     text = json.dumps(bundle, indent=2, ensure_ascii=False) + "\n"
@@ -134,30 +135,29 @@ def _evidence(args: argparse.Namespace) -> int:
         )
         for record in recorded.records:
             path, written = records.store(record, args.output_dir)
-            print(f"ois junit: {'wrote' if written else 'unchanged'} {path}", file=sys.stderr)
+            note(f"ois junit: {'wrote' if written else 'unchanged'} {path}")
     except RecordError as error:
-        print(f"ois junit: {error}", file=sys.stderr)
+        note(f"ois junit: {error}")
         return EXIT_INVALID
     except (OSError, ParseError, AuthoringError, PassportError, ValueError) as error:
-        print(f"ois junit: {error}", file=sys.stderr)
+        note(f"ois junit: {error}")
         return EXIT_USAGE
 
     evidence = [r for r in recorded.records if r["type"] == "evidence"]
     derived = sum(1 for e in evidence if e["derivedFrom"] == "intent")
-    print(
+    note(
         f"ois junit: {len(evidence)} results: {derived} derived from the intent, "
-        f"{len(evidence) - derived} not",
-        file=sys.stderr,
+        f"{len(evidence) - derived} not"
     )
     if recorded.without_key:
         tests = "test" if recorded.without_key == 1 else "tests"
-        print(f"ois junit: {recorded.without_key} {tests} without a criterion key", file=sys.stderr)
+        note(f"ois junit: {recorded.without_key} {tests} without a criterion key")
     if recorded.other_intents:
         one = recorded.other_intents == 1
         tests = "test for another intent" if one else "tests for other intents"
-        print(f"ois junit: {recorded.other_intents} {tests} among the records", file=sys.stderr)
+        note(f"ois junit: {recorded.other_intents} {tests} among the records")
     for item in [*recorded.notes, *(f"no evidence: {u}" for u in recorded.unmatched)]:
-        print(f"ois junit: {item}", file=sys.stderr)
+        note(f"ois junit: {item}")
     return EXIT_OK
 
 

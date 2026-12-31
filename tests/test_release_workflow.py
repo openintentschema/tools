@@ -91,16 +91,31 @@ def test_the_tested_image_is_the_one_published() -> None:
     for jobs in (JOBS, CHECKS):
         assert jobs["container"]["uses"] == "./.github/workflows/container.yml"
         assert "dist" in str(jobs[jobs["container"]["needs"]]["steps"])
-    assert set(needs("image")) == {"publish", "container"}
-    assert "needs.container.result == 'success'" in JOBS["image"]["if"]
+    assert set(needs("image")) == {"publish"}
     [download] = [s["with"] for s in JOBS["image"]["steps"] if "download-artifact" in str(s)]
     [upload] = [s["with"] for s in build["steps"] if "upload-artifact" in str(s)]
     assert upload["name"].startswith(download["pattern"].rstrip("*"))
 
 
-def test_an_image_that_fails_does_not_reach_pypi() -> None:
-    # its job can run again after the release, the approval cannot be read again
-    assert "container" not in needs("publish") + needs("rehearsal")
+def test_the_conformance_tests_in_the_image_count_and_cannot_be_hidden() -> None:
+    build = CONTAINER["jobs"]["build"]
+    [test] = [s for s in build["steps"] if str(s.get("name")).startswith("The conformance tests")]
+    assert test["run"].rstrip().endswith("-m pytest -q -p no:cacheprovider tests/test_fixtures.py")
+    mounted = re.findall(r'-v "\$PWD/?([^:]*):([^"]*)"', test["run"])
+    assert mounted == [("testing", "/testing:ro"), ("tests", "/work/tests:ro")]
+    assert "--network none" in test["run"] and "PYTHONPATH=/testing " in test["run"]
+    for step in build["steps"]:
+        assert step.get("if") in (None, "inputs.keep")
+    [checkout] = [s for s in build["steps"] if "actions/checkout" in str(s)]
+    assert "with" not in checkout  # the commit of the run
+    [upload] = [s["with"] for s in build["steps"] if "upload-artifact" in str(s)]
+    assert upload["name"] == "image-${{ matrix.platform }}"
+
+
+def test_both_images_are_published_and_nothing_else() -> None:
+    assert JOBS["container"]["with"] == {"keep": True}
+    assert "for folder in image-*; do" in scripts("image")
+    assert '"${tags[@]}" --metadata-file pushed.json "${images[@]}"' in scripts("image")
 
 
 def test_a_skipped_or_failed_job_does_not_skip_the_rest() -> None:
@@ -120,7 +135,8 @@ def test_only_a_wheel_that_passed_the_conformance_tests_is_published() -> None:
         assert "needs.build.result == 'success'" in condition
         assert "needs.evidence.outputs.conformance == 'passed'" in condition
         assert "needs.evidence.result" not in condition  # recording may fail
-    assert set(needs("publish")) == {"build", "evidence"}
+        assert "needs.container.result == 'success'" in condition
+        assert set(needs(name)) == {"build", "evidence", "container"}
 
 
 def test_nothing_is_published_without_approved_requirements() -> None:
@@ -150,7 +166,9 @@ def test_the_signer_is_checked_by_two_programs() -> None:
 
 
 def test_no_step_hides_a_failure() -> None:
-    assert not re.search(r"continue-on-error|\|\| *(true|:|echo)", TEXT)
+    for name in ("release.yml", "container.yml", "checks.yml"):
+        text = (WORKFLOW.parent / name).read_text(encoding="utf-8")
+        assert not re.search(r"continue-on-error|\|\| *(true|:|echo)", text), name
 
 
 def test_the_logins_of_the_maintainers_reach_these_steps_only() -> None:

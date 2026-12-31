@@ -1,6 +1,7 @@
 """Validation reports with the three levels of spec section 11.1."""
 
 import re
+import sys
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -13,6 +14,22 @@ def one_line(text: str) -> str:
     """Text of a document as one line of output: it can neither start a line of its own nor change
     what the terminal shows."""
     return CONTROLS.sub(lambda found: f"\\u{ord(found[0]):04x}", text)
+
+
+def cell(text: str) -> str:
+    """Text of a document in a Markdown table or list: one line, without columns or HTML."""
+    joined = re.sub(r"[ \t\r\n]+", " ", text).strip(" ")
+    return one_line(joined.replace("|", "\\|").replace("<", "&lt;"))
+
+
+def say(text: object) -> None:
+    """One line on stdout."""
+    print(one_line(str(text)))
+
+
+def note(text: object) -> None:
+    """One line on stderr."""
+    print(one_line(str(text)), file=sys.stderr)
 
 
 class Level(StrEnum):

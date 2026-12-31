@@ -11,6 +11,7 @@ from typing import Any
 from ois_tools.authoring import AuthoringError, files, load
 from ois_tools.document import Signers
 from ois_tools.passports import PassportError, Release, build, collect
+from ois_tools.report import note
 from ois_tools.signing import TrustedKey, key_id, load_private_key, sign
 from ois_tools.validator import validate
 
@@ -98,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             for path in args.sign
         ]
     except (OSError, AuthoringError, ValueError) as error:
-        print(f"ois passport: {error}", file=sys.stderr)
+        note(f"ois passport: {error}")
         return EXIT_USAGE
     try:
         passport = build(
@@ -122,14 +123,14 @@ def main(argv: list[str] | None = None) -> int:
             ),
         )
     except PassportError as error:
-        print(f"ois passport: {error}", file=sys.stderr)
+        note(f"ois passport: {error}")
         return EXIT_INVALID
 
     trusted = [TrustedKey(key_id(key.public_key()), key.public_key()) for key in keys]
     for key in keys:
         passport = sign(passport, key)
     for report in validate(passport, trusted_keys=trusted).reports:
-        print(f"ois passport: {report}", file=sys.stderr)
+        note(f"ois passport: {report}")
     _emit(passport, args.output)
     return EXIT_OK
 

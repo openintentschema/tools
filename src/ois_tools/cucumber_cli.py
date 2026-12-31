@@ -14,6 +14,7 @@ from ois_tools.authoring import AuthoringError, files, load
 from ois_tools.cucumber import CucumberError, record_run
 from ois_tools.passports import PassportError, collect
 from ois_tools.records import KEY_PATTERN, RecordError
+from ois_tools.report import note
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -88,30 +89,26 @@ def main(argv: list[str] | None = None) -> int:
         )
         for record in recorded.records:
             path, written = records.store(record, args.output_dir)
-            print(f"ois cucumber: {'wrote' if written else 'unchanged'} {path}", file=sys.stderr)
+            note(f"ois cucumber: {'wrote' if written else 'unchanged'} {path}")
     except (RecordError, CucumberError) as error:
-        print(f"ois cucumber: {error}", file=sys.stderr)
+        note(f"ois cucumber: {error}")
         return EXIT_REFUSED
     except (OSError, AuthoringError, PassportError, ValueError) as error:
-        print(f"ois cucumber: {error}", file=sys.stderr)
+        note(f"ois cucumber: {error}")
         return EXIT_USAGE
 
     evidence = [r for r in recorded.records if r["type"] == "evidence"]
     derived = sum(1 for e in evidence if e["derivedFrom"] == "intent")
-    print(
+    note(
         f"ois cucumber: {len(evidence)} results: {derived} derived from the intent, "
-        f"{len(evidence) - derived} not",
-        file=sys.stderr,
+        f"{len(evidence) - derived} not"
     )
     if recorded.other_intents:
         one = recorded.other_intents == 1
         scenarios = "scenario for another intent" if one else "scenarios for other intents"
-        print(
-            f"ois cucumber: {recorded.other_intents} {scenarios} among the records",
-            file=sys.stderr,
-        )
+        note(f"ois cucumber: {recorded.other_intents} {scenarios} among the records")
     for item in [*recorded.notes, *(f"no evidence: {u}" for u in recorded.unmatched)]:
-        print(f"ois cucumber: {item}", file=sys.stderr)
+        note(f"ois cucumber: {item}")
     return EXIT_OK
 
 

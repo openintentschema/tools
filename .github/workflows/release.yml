@@ -115,11 +115,11 @@ jobs:
 
   publish:
     name: Publish with trusted publishing
-    needs: [build, evidence]
+    needs: [build, evidence, container]
     # PyPI needs the conformance tests to have passed, not the records
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success'
-      && needs.evidence.outputs.conformance == 'passed' }}
+      && needs.evidence.outputs.conformance == 'passed' && needs.container.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -135,10 +135,10 @@ jobs:
 
   rehearsal:
     name: Rehearse the approval
-    needs: [build, evidence]
+    needs: [build, evidence, container]
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.build.result == 'success'
-      && needs.evidence.outputs.conformance == 'passed' }}
+      && needs.evidence.outputs.conformance == 'passed' && needs.container.result == 'success' }}
     runs-on: ubuntu-latest
     environment: rehearsal
     permissions: {}
@@ -343,8 +343,8 @@ jobs:
 
   image:
     name: Publish the container image
-    needs: [publish, container] # only after the release was approved and is on PyPI
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.container.result == 'success' }}
+    needs: publish # only after the release was approved and is on PyPI
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       packages: write

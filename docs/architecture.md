@@ -49,7 +49,7 @@ it, so they can rely on its structure.
 
 | Module | Responsibility |
 | --- | --- |
-| `report.py` | `Level` (violation, warning, info; spec section 11.1), `Report` (level, rule, message, JSONPath) and `Result`. `conforms` is false only for violations. |
+| `report.py` | `Level` (violation, warning, info; spec section 11.1), `Report` (level, rule, message, JSONPath) and `Result`. `conforms` is false only for violations. Every command prints through `say`, `note` and `cell`, which keep the text of a document on its line. |
 | `schema.py` | Appendix B check of a record, a bundle or a passport statement. |
 | `document.py` | `Document`: the records of the input with their JSONPaths, reference resolution, every Ref-typed field. |
 | `rules.py` | One function per integrity rule, in rule order, registered in `RECORD_RULES` or `CONTAINER_RULES`. |
@@ -558,7 +558,7 @@ the passport states is true, also what looks modest.
   therefore a job of its own, whose result stays when only later jobs run again. If it fails
   itself, or a job before it, only a new run helps (development.md, "Releases").
 - **Jobs apart.** A job that can sign or write runs no code of this repository; one that runs such
-  code can only read. `image` only pushes what `container` built and tested without any rights.
+  code can only read. `image` only pushes what `container` built and tested with read access.
 - **PyPI does not depend on the passport,** apart from the approval of the requirements, without
   which nothing is published. It needs the conformance tests to have passed against
   the wheel, because a failure shows a defect of the validator. An error while recording does not

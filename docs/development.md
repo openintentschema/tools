@@ -113,12 +113,12 @@ fix.
    `rehearsal`. It ends with `check` and publishes no package and no release; the signature is
    entered in the public transparency log all the same.
 5. Push a tag: `git tag v<version> && git push origin v<version>`. Approve `pypi` once the job
-   `evidence` is green, not before.
+   `evidence` is green, not before; without a green `container` GitHub does not ask.
 
 The workflow `.github/workflows/release.yml` checks that tag and version match, builds the
 package, smoke-tests the installed wheel and publishes to PyPI with trusted publishing: no
-stored token, and PyPI records signed attestations of where the package was built. Beside the tests
-it builds the container image from the same wheel for linux/amd64 and linux/arm64 and runs the
+stored token, and PyPI records signed attestations of where the package was built. Before that it
+builds the container image from the same wheel for linux/amd64 and linux/arm64 and runs the
 conformance tests in it. After the PyPI job it pushes these images to
 `ghcr.io/openintentschema/ois-tools` (tags `<version>`, `<major>.<minor>`, `latest`) with an SBOM,
 attests the build provenance and runs the image once without network. A last job installs the
@@ -134,15 +134,14 @@ and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For tha
   person there is no passport.
 - **If `evidence` is red, reject the release.** `pypi` still asks for the approval when the tests
   passed and only recording them failed; approving then gives a version without a passport.
-- **If `container` is red,** look before you approve. A failed test is a defect: reject the release. A
-  failed download is none: approve, and choose *Re-run failed jobs* once `approval` is green.
 - **If `passport`, `sign`, `check`, `release`, `image` or `action` fails,** choose *Re-run failed
   jobs*, never *Re-run all jobs*.
 - **If `requirements` fails,** its message says why the newest intent is not approved. Merge the next
   version in a pull request of its own, then delete the tag and push it again. If GitHub did not
   answer, only the latter.
-- **If `build`, `evidence`, `publish` or `approval` fails,** a re-run cannot give a passport, because
-  GitHub returns no approval once a run has a second attempt. Delete the tag, push it again and
+- **If `build`, `evidence`, `container`, `publish` or `approval` fails,** a re-run cannot give a
+  passport, because GitHub returns no approval once a run has a second attempt. Delete the tag, push
+  it again and
   approve the new run. If PyPI has the files already, do so soon: two builds of one commit are
   identical while the build backend is the same, and PyPI should accept a file it already has
   (expected from its source, not yet tried).

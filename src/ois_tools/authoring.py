@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from ois_tools.schema import NO_UNICODE, lone_surrogate
+
 
 class AuthoringError(ValueError):
     """The text is not JSON, or YAML that converts to JSON without loss."""
@@ -60,7 +62,7 @@ def loads_yaml(text: str) -> Any:
             _check(node)
         return yaml.load(text, Loader=_Loader)  # _Loader derives from SafeLoader
     except yaml.YAMLError as error:
-        raise AuthoringError(f"not valid YAML: {error}") from error
+        raise AuthoringError(f"not valid YAML: {' '.join(str(error).split())}") from error
 
 
 def _check(node: yaml.Node) -> None:
@@ -93,10 +95,14 @@ def loads(text: str, *, json_only: bool = False) -> Any:
     """Parse JSON, or YAML unless `json_only`."""
     if json_only:
         try:
-            return json.loads(text, object_pairs_hook=_no_duplicates)
+            document = json.loads(text, object_pairs_hook=_no_duplicates)
         except json.JSONDecodeError as error:
             raise AuthoringError(f"not valid JSON: {error}") from error
-    return loads_yaml(text)
+    else:
+        document = loads_yaml(text)
+    if (path := lone_surrogate(document)) is not None:
+        raise AuthoringError(f"{path}: {NO_UNICODE}")
+    return document
 
 
 def load(path: Path) -> Any:

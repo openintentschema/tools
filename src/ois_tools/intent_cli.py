@@ -14,6 +14,7 @@ from ois_tools.cucumber import CucumberError, draft_intent
 from ois_tools.intents import IntentError, approve, compare, file_stem, next_version, seal
 from ois_tools.passports import PassportError, collect
 from ois_tools.records import KEY_PATTERN
+from ois_tools.report import note, say
 
 EXIT_OK = 0
 EXIT_ERROR = 2
@@ -106,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
                 skipped=skipped,
             )
             for item in skipped:
-                print(f"ois intent: skipped {item}", file=sys.stderr)
+                note(f"ois intent: skipped {item}")
             _emit(draft, args.output_dir / "intents" / f"{file_stem(draft)}.ois.yaml")
         elif args.command == "next":
             draft = next_version(load(args.file), created_at=_moment(args.at))
@@ -116,9 +117,9 @@ def main(argv: list[str] | None = None) -> int:
             for key, change in compare(old, new):
                 between = change == "changed" and new["version"] - old["version"] > 1
                 unless = " unless a version in between restates it" if between else ""
-                print(f"{key}: {MEANING[change]}{unless}")
+                say(f"{key}: {MEANING[change]}{unless}")
     except (OSError, AuthoringError, IntentError, CucumberError, PassportError) as error:
-        print(f"ois intent: {error}", file=sys.stderr)
+        note(f"ois intent: {error}")
         return EXIT_ERROR
     return EXIT_OK
 
@@ -142,7 +143,7 @@ def _emit(record: dict[str, Any], path: Path | None) -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    print(path)
+    say(path)
 
 
 def _moment(text: str | None) -> datetime:

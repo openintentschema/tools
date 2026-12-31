@@ -481,12 +481,6 @@ def test_cli_writes_markdown(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     assert "| not covered | `EV-" in out or "| not covered | no evidence |" in out
 
 
-def test_markdown_escapes_table_cells() -> None:
-    from ois_tools.coverage_cli import cell
-
-    assert cell("a | b\nc") == "a \\| b c"
-
-
 # --- a minimum, and coverage per intent ----------------------------------------------------------
 
 

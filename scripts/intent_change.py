@@ -16,7 +16,7 @@ from release_passport import row
 
 from ois_tools import records, validate
 from ois_tools.authoring import SUFFIXES, AuthoringError, loads
-from ois_tools.report import Level
+from ois_tools.report import Level, cell, note
 
 Record = dict[str, Any]
 
@@ -91,7 +91,7 @@ def describe(intent: Record, previous: Record | None) -> str:
         else:
             same += 1
     lines = [
-        f"## {' '.join(intent['title'].split())}, version {intent['version']}",
+        f"## {cell(intent['title'])}, version {intent['version']}",
         "",
         'Merging this pull request with "Create a merge commit" approves these requirements.',
         "",
@@ -136,8 +136,9 @@ def main(argv: list[str] | None = None) -> int:
         found = [str(error)]
     if found:
         print("The merge would not approve the intent:\n")
-        print("\n".join(f"- {problem}" for problem in found))
-        print("\n".join(found), file=sys.stderr)
+        for problem in found:
+            print(f"- {cell(problem)}")
+            note(problem)
         return 1
     versions = {records.reference(intent): intent for intent in intents.values()}
     for record in added.values():

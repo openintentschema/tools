@@ -12,6 +12,7 @@ from typing import Any
 
 from ois_tools.authoring import AuthoringError, load
 from ois_tools.profiles import BEFORE_SIGNING
+from ois_tools.report import note
 from ois_tools.signing import SigningError, is_envelope, load_private_key, open_envelope, sign
 from ois_tools.validator import validate
 
@@ -40,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         keys = [load_private_key(path.read_bytes(), passphrase.encode() if passphrase else None)
                 for path in args.key]  # fmt: skip
     except (OSError, AuthoringError, SigningError) as error:
-        print(f"ois sign: {error}", file=sys.stderr)
+        note(f"ois sign: {error}")
         return EXIT_USAGE
 
     content = open_envelope(document, []).payload if is_envelope(document) else document
@@ -51,14 +52,14 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if violations:
         for report in violations:
-            print(f"ois sign: {report}", file=sys.stderr)
-        print("ois sign: nothing signed: the document does not conform", file=sys.stderr)
+            note(f"ois sign: {report}")
+        note("ois sign: nothing signed: the document does not conform")
         return EXIT_INVALID
     try:
         for key in keys:
             document = sign(document, key)
     except SigningError as error:
-        print(f"ois sign: {error}", file=sys.stderr)
+        note(f"ois sign: {error}")
         return EXIT_USAGE
     _emit(document, args.output)
     return EXIT_OK
