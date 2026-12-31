@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree.ElementTree import ParseError
 
-from intent_approval import REPOSITORY, Merge, NotApproved, merge_of
+from intent_approval import FOLDER, REPOSITORY, Merge, NotApproved, blob, merge_of, objection
 
 from ois_tools import intents, passports, records
 from ois_tools.authoring import files, load
@@ -36,10 +36,9 @@ Record = dict[str, Any]
 COMMITTED = Path(__file__).parent.parent / ".ois"  # the intent is that of every package
 ACTORS = "https://openintentschema.io/records/tools"  # the namespace of people, agents and models
 MAINTAINER = "maintainer-7d31"  # whom a login alone in RELEASE_APPROVER stands for
-APPROVED_IN_TERMINAL = {  # before a merge was an approval: the reference and the digest
-    f"{ACTORS}/intents/validator@1": (
-        "03a63c56b07e728af020a1838a00292304dd36594a5f91b661d7b909c46e4857"
-    )
+APPROVED_IN_TERMINAL = {  # before a merge was an approval: two files, by their blob in Git
+    "intents/validator-v1.ois.json": "e33692f121b9ef5fec6891ab1e3a330a8637450d",
+    "decisions/validator-v1-approval.ois.json": "a81a6b51f6c5512d1c7fbbc939d2fee585b342ed",
 }
 TRIAL = "Trial: nobody approved this."
 ISSUER = "https://token.actions.githubusercontent.com"
@@ -89,14 +88,35 @@ def checksums(dist: Path) -> str:
     )
 
 
+def stored(folder: Path) -> dict[Path, Record]:
+    """The records in `folder`, one per file and each once. A file that claims an approval is
+    refused: whoever can write to the repository could claim it."""
+    found: dict[Path, Record] = {}
+    names: dict[str, str] = {}
+    for path in files([folder]):
+        record, name = load(path), path.relative_to(folder).as_posix()
+        known = APPROVED_IN_TERMINAL.get(name) == blob(path.read_bytes())
+        if not known and (why := objection(f"{FOLDER}{name}", record)):
+            raise ReleaseError(f"{name}: {why}")
+        try:
+            reference = records.reference(record)
+        except KeyError as missing:
+            raise ReleaseError(f"{name}: {missing} is missing") from missing
+        if reference in names:
+            raise ReleaseError(f"{names[reference]} and {name} both hold {reference}")
+        names[reference] = name
+        found[path] = record
+    return found
+
+
 def requirements(folder: Path, merge: Callable[[Path], Merge] | None) -> list[Record]:
     """The drafted intents in `folder` as approved, each with the decision that follows from the
     merge of its file. The newest version of an intent has to be approved, an older one may stay a
     draft. Without `merge` it is a trial, and the decisions say so."""
-    found = {path: load(path) for path in files([folder])}
+    found = stored(folder)
     known = collect(found.values())
     made: list[Record] = []
-    drafts = [(path, r) for path, r in found.items() if _open(r)]
+    drafts = [(path, r) for path, r in found.items() if r.get("status") == "draft"]
     newest = _newest(known)
     for path, intent in sorted(drafts, key=lambda draft: (draft[1]["id"], draft[1]["version"])):
         try:
@@ -116,23 +136,6 @@ def requirements(folder: Path, merge: Callable[[Path], Merge] | None) -> list[Re
             made.append(_actor({"kind": "human", **merged.person}))
         made += [approved, decision | {"rationale": why if merge else TRIAL}]
     return made
-
-
-def _open(record: Record) -> bool:
-    """Whether this is an intent whose approval is still to be found. What claims to be approved
-    already is refused: whoever can write to the repository could claim it."""
-    if record["type"] == "decision" and record["gate"] == "intent-approval":
-        known = record["subject"] in APPROVED_IN_TERMINAL
-    elif record["type"] == "intent" and record["status"] != "draft":
-        digest = intents.seal(record)["digest"]["sha256"]
-        known = APPROVED_IN_TERMINAL.get(records.reference(record)) == digest
-    else:
-        return bool(record["type"] == "intent")
-    if not known:
-        raise ReleaseError(
-            f"{records.reference(record)}: only the merge of its pull request approves an intent"
-        )
-    return False
 
 
 def _newest(found: Iterable[Record]) -> dict[str, Record]:
@@ -156,8 +159,7 @@ def evidence(
     settings, namespace = goal.settings, goal.settings["namespace"]
     producer = _actor(settings["producer"])
     models = [_actor({"kind": "model", **model}) for model in settings["models"]]
-    stored = [load(path) for path in files([COMMITTED])]
-    committed = collect([*stored, *approved, producer, *models])
+    committed = collect([*stored(COMMITTED).values(), *approved, producer, *models])
     for intent in _newest(committed).values():
         if intent["status"] == "draft":
             raise ReleaseError(f"{records.reference(intent)} is a draft nobody approved")

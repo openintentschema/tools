@@ -10,6 +10,8 @@ from urllib.parse import quote
 
 REPOSITORY = "openintentschema/tools"
 FOLDER = ".ois/"
+INTENTS = f"{FOLDER}intents/"
+SINGLE = {"intent", "artifact", "actor", "evidence", "decision", "finding"}
 PAGE = 100  # files per answer, the most GitHub gives
 
 Ask = Callable[[str], Any]  # a path of GitHub's REST API to its answer
@@ -29,6 +31,20 @@ class Merge:
 def blob(content: bytes) -> str:
     """As `git hash-object`."""
     return hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
+
+
+def objection(path: str, record: Any) -> str | None:
+    """Why this file in `.ois/` could bring in an intent past the check of its merge."""
+    fields = record if isinstance(record, dict) else {}
+    kind = fields.get("type")
+    if kind not in SINGLE:
+        return "expected a single record; anything else could hide an intent"
+    if kind == "intent" and not path.startswith(INTENTS):
+        return f"expected an intent in {INTENTS}, where its pull request shows it"
+    claimed = kind == "intent" and fields.get("status") != "draft"
+    if claimed or (kind == "decision" and fields.get("gate") == "intent-approval"):
+        return "only the merge of its pull request approves an intent"
+    return None
 
 
 def merge_of(

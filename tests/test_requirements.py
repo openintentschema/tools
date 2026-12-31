@@ -39,7 +39,7 @@ def folder(tmp_path: Path) -> Path:
     return made
 
 
-def draft(folder: Path, version: int, **changes: Any) -> dict[str, Any]:
+def draft(folder: Path, version: int, /, **changes: Any) -> dict[str, Any]:
     """The next version of the intent, as `ois intent next` writes it."""
     made = intents.next_version(FIRST | {"version": version - 1}, created_at=DRAFTED) | changes
     path = folder / "intents" / f"validator-v{version}.ois.yaml"
@@ -141,14 +141,90 @@ def another_first_intent(folder: Path) -> None:
     (folder / "intents" / "validator-v1.ois.json").write_text(json.dumps(changed))
 
 
-@pytest.mark.parametrize(
-    "change", [approve_by_hand, only_the_intent, only_the_decision, another_first_intent]
-)
+def the_old_digest_on_another_intent(folder: Path) -> None:
+    changed = FIRST | {"title": "Another title"}
+    (folder / "intents" / "validator-v1.ois.json").write_text(json.dumps(changed))
+
+
+def another_first_approver(folder: Path) -> None:
+    path = folder / "decisions" / "validator-v1-approval.ois.json"
+    path.write_text(path.read_text().replace("maintainer-7d31", "maintainer-ffff"))
+
+
+def a_copy_of_the_first_approval(folder: Path) -> None:
+    path = folder / "decisions" / "validator-v1-approval.ois.json"
+    shutil.copy(path, folder / "actors" / "x.ois.json")
+
+
+BY_HAND = [
+    approve_by_hand,
+    only_the_intent,
+    only_the_decision,
+    another_first_intent,
+    the_old_digest_on_another_intent,
+    another_first_approver,
+    a_copy_of_the_first_approval,
+]
+
+
+@pytest.mark.parametrize("change", BY_HAND)
 def test_only_the_merge_approves(folder: Path, change: Callable[[Path], None]) -> None:
     change(folder)
     for merge in (merges(), None):
         with pytest.raises(ReleaseError, match="only the merge"):
             requirements(folder, merge)
+
+
+@pytest.mark.parametrize("claimed", [True, False], ids=["approved", "draft"])
+def test_a_bundle_cannot_hide_an_intent(folder: Path, claimed: bool) -> None:
+    by = f"{TOOLS}/actors/maintainer-7d31"
+    hidden = draft(folder, 2)
+    (folder / "intents" / "validator-v2.ois.yaml").unlink()
+    found = list(intents.approve(hidden, decided_by=by, decided_at=MERGED)) if claimed else [hidden]
+    bundle = {"ois": "0.3", "type": "bundle", "id": f"{TOOLS}/bundles/extra", "records": found}
+    (folder / "actors" / "extra.ois.json").write_text(json.dumps(bundle))
+    with pytest.raises(ReleaseError, match=r"extra\.ois\.json: expected a single record"):
+        requirements(folder, merges())
+
+
+@pytest.mark.parametrize("content", ["[]", '{"_type": "https://in-toto.io/Statement/v1"}', '"x"'])
+def test_a_file_that_is_no_record_is_refused(folder: Path, content: str) -> None:
+    (folder / "actors" / "extra.json").write_text(content)
+    with pytest.raises(ReleaseError, match=r"extra\.json: expected a single record"):
+        requirements(folder, merges())
+
+
+def test_a_record_without_an_id_is_named(folder: Path) -> None:
+    broken = {"ois": "0.3", "type": "intent", "status": "draft"}
+    (folder / "intents" / "validator-v2.ois.json").write_text(json.dumps(broken))
+    with pytest.raises(ReleaseError, match=r"validator-v2\.ois\.json: 'id' is missing"):
+        requirements(folder, merges())
+
+
+def test_an_intent_stands_where_the_pull_request_shows_it(folder: Path) -> None:
+    draft(folder, 2)
+    (folder / "intents" / "validator-v2.ois.yaml").rename(folder / "actors" / "model.ois.yaml")
+    with pytest.raises(ReleaseError, match=r"model\.ois\.yaml: .*\.ois/intents/"):
+        requirements(folder, merges())
+
+
+def test_two_files_of_one_version_are_named(folder: Path) -> None:
+    made = draft(folder, 2)
+    again = made | {"title": "Another title"}
+    (folder / "intents" / "validator-v2.ois.json").write_text(json.dumps(again))
+    with pytest.raises(ReleaseError, match=r"validator-v2\.ois\.json and \S+v2\.ois\.yaml"):
+        requirements(folder, merges())
+
+
+def test_the_newest_version_is_that_of_each_intent(folder: Path) -> None:
+    draft(folder, 2)
+    draft(folder, 3)
+    other = draft(folder, 4, id=f"{TOOLS}/intents/other", version=1, supersedes=None)
+    del other["supersedes"]
+    (folder / "intents" / "validator-v4.ois.yaml").unlink()
+    (folder / "intents" / "other-v1.ois.json").write_text(json.dumps(other))
+    with pytest.raises(NotApproved, match="no click"):
+        requirements(folder, merges(v1=NotApproved("no click")))
 
 
 def test_a_draft_of_another_version_of_the_standard_is_refused(folder: Path) -> None:
@@ -163,8 +239,9 @@ def test_a_trial_says_that_nobody_approved(folder: Path) -> None:
     assert decision["rationale"] == TRIAL
 
 
-def test_the_first_intent_is_the_one_approved_in_a_terminal() -> None:
-    assert {records.reference(FIRST): FIRST["digest"]["sha256"]} == APPROVED_IN_TERMINAL
+def test_the_first_intent_and_its_approval_are_known_by_their_content() -> None:
+    found = {path: blob((ROOT / ".ois" / path).read_bytes()) for path in APPROVED_IN_TERMINAL}
+    assert found == APPROVED_IN_TERMINAL
 
 
 # --- the command ------------------------------------------------------------------------------

@@ -39,6 +39,7 @@ def workflow(capsys: Capture) -> str:
         ),
         ("736bcd5b", {"keyId": "736bcd5b"}),
         ("key=with=equals", {"keyId": "key=with=equals"}),
+        ("awskms:///alias/a=b", {"keyId": "awskms:///alias/a=b"}),
     ],
 )
 def test_a_signer_is_an_identity_or_a_key_id(text: str, identity: dict[str, str]) -> None:
@@ -176,6 +177,17 @@ def test_a_bundle_names_no_files(release: Release, capsys: Capture) -> None:
     bundle = json.loads((FIXTURES / "bundle.json").read_text(encoding="utf-8"))
     path = release.write("bundle", bundle)
     assert main([str(path), *release.trust, "--artifact", str(file)]) == EXIT_VIOLATION
+    assert "is not a file this passport names" in capsys.readouterr().out
+
+
+def test_a_digest_that_is_no_text_names_no_file(tmp_path: Path, capsys: Capture) -> None:
+    statement = json.loads((FIXTURES / "passport.json").read_text(encoding="utf-8"))
+    statement["subject"][0]["digest"]["sha256"] = ["x"]
+    path = tmp_path / "passport.json"
+    path.write_text(json.dumps(statement), encoding="utf-8")
+    assert main([str(path)]) == EXIT_VIOLATION
+    assert "[R16]" in capsys.readouterr().out
+    assert main([str(path), "--signer", KEY, "--artifact", str(ROOT)]) == EXIT_VIOLATION
     assert "is not a file this passport names" in capsys.readouterr().out
 
 

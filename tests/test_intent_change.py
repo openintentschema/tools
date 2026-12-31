@@ -19,6 +19,8 @@ V1, V2 = ".ois/intents/validator-v1.ois.json", ".ois/intents/validator-v2.ois.ya
 ACTOR = ".ois/actors/x.ois.json"
 APPROVAL = ".ois/decisions/validator-v2-approval.ois.json"
 DECISION = {"type": "decision", "gate": "intent-approval"}
+PERSON = json.loads((ROOT / ".ois/actors/maintainer-7d31.ois.json").read_text(encoding="utf-8"))
+RECORDS = {V2: DRAFT, ACTOR: PERSON}
 CLICK = 'Merging this pull request with "Create a merge commit" approves these requirements.'
 
 
@@ -32,7 +34,8 @@ CLICK = 'Merging this pull request with "Create a merge commit" approves these r
     ids=["no intent", "an actor", "a draft"],
 )
 def test_nothing_to_object_to(changes: list[tuple[str, str]]) -> None:
-    assert problems(changes, {V2: DRAFT, ACTOR: {"type": "actor"}}) == []
+    added = {path: record for path, record in RECORDS.items() if ("A", path) in changes}
+    assert problems(changes, added) == []
 
 
 @pytest.mark.parametrize(
@@ -44,6 +47,12 @@ def test_nothing_to_object_to(changes: list[tuple[str, str]]) -> None:
         ([("D", V1), ("A", V2)], {V2: DRAFT}, [f"{V1}: "]),
         ([("A", V2)], {V2: DRAFT | {"status": "approved"}}, [f"{V2}: "]),
         ([("A", V2)], {V2: ["no record"]}, [f"{V2}: "]),
+        ([("A", V2)], {V2: None}, [f"{V2}: "]),
+        ([("A", V2)], {V2: {k: v for k, v in DRAFT.items() if k != "id"}}, [f"{V2}: [schema] "]),
+        ([("A", ACTOR)], {ACTOR: DRAFT}, [f"{ACTOR}: "]),
+        ([("A", ACTOR), ("M", "a.py")], {ACTOR: DRAFT}, ["a.py: ", f"{ACTOR}: "]),
+        ([("A", ACTOR)], {ACTOR: {"type": "bundle", "records": [DRAFT]}}, [f"{ACTOR}: "]),
+        ([("M", APPROVAL), ("M", "src/x.py")], {}, [f"{APPROVAL}: "]),
         ([("A", APPROVAL), ("M", "src/x.py")], {APPROVAL: DECISION}, [f"{APPROVAL}: "]),
         ([("A", V2), ("A", APPROVAL)], {V2: DRAFT, APPROVAL: DECISION}, [f"{APPROVAL}: "]),
     ],
@@ -56,11 +65,11 @@ def test_what_a_merge_would_not_approve_is_named(
 
 
 def changed() -> dict[str, Any]:
-    """R1 says something else, R2 has another risk, R3 is gone and R99 is new."""
+    """R1 says something else, R2 is of another kind, R3 is gone and R99 is new."""
     draft: dict[str, Any] = json.loads(json.dumps(DRAFT)) | {"title": "Another title"}
     criteria = {c["key"]: c for c in draft["criteria"]}
     criteria["R1"]["statement"] = "Now | with <b>columns</b>."
-    criteria["R2"]["risk"] = "high"
+    criteria["R2"]["kind"] = "non-functional"
     del criteria["R3"]
     criteria["R99"] = {**criteria["R4"], "key": "R99", "statement": "R99 holds."}
     return draft | {"criteria": list(criteria.values())}
@@ -73,9 +82,9 @@ def test_the_table_shows_every_change() -> None:
     assert set(rows) == {"Requirement", "---", "R1", "R2", "R3", "R99", "*the intent itself*"}
     assert "| changed |" in rows["R1"] and before["R1"].split("|")[0][:40] in rows["R1"]
     assert "Now \\| with &lt;b>columns&lt;/b>." in rows["R1"]
-    assert "| changed | risk: " in rows["R2"] and "high" in rows["R2"]
+    assert "| changed | kind: functional → non-functional |" in rows["R2"]
     assert "| removed |" in rows["R3"]
-    assert "| added | R99 holds. |" in rows["R99"]
+    assert "| added | R99 holds. (notation: ears; kind: " in rows["R99"]
     assert f"{len(FIRST['criteria']) - 3} requirements stay as they are." in text
     assert f"| changed | title: {FIRST['title']} → Another title |" in rows["*the intent itself*"]
     assert text.startswith("## Another title, version 2\n")
@@ -132,6 +141,37 @@ def test_the_command_refuses_a_mixed_pull_request(
     printed = capsys.readouterr()
     assert "README.md: " in printed.err and "README.md: " in printed.out
     assert CLICK not in printed.out
+
+
+def test_a_renamed_intent_is_a_changed_one(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git("mv", V1, ".ois/intents/renamed.ois.json")
+    git("commit", "-q", "--no-gpg-sign", "-m", "t")
+    assert main(["main", "intent"]) == 1
+    assert f"{V1}: a record never changes" in capsys.readouterr().err
+
+
+def test_a_version_that_exists_is_refused(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commit({V2: yaml.safe_dump(DRAFT, sort_keys=False)})
+    git("switch", "-q", "-c", "later")
+    again = V2.replace(".yaml", ".json")
+    commit({again: json.dumps(DRAFT | {"title": "Another title"})})
+    assert main(["intent", "later"]) == 1
+    assert f"{again}: validator@2 exists already in {V2}" in capsys.readouterr().err
+
+
+def test_a_note_beside_the_intents_stops_no_later_pull_request(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git("switch", "-q", "main")
+    commit({".ois/intents/README.md": "x", ".ois/intents/x.json": "[]"})
+    git("switch", "-q", "-c", "later")
+    commit({V2: yaml.safe_dump(DRAFT, sort_keys=False)})
+    assert main(["main", "later"]) == 0
+    assert CLICK in capsys.readouterr().out
 
 
 def test_the_command_says_nothing_about_other_pull_requests(

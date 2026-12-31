@@ -8,9 +8,9 @@ from ois_tools.signing import SigningError
 
 
 def parse_signer(text: str) -> dict[str, str]:
-    """ISSUER=SUBJECT of a certificate, whose issuer is a URI, or otherwise a key id."""
+    """ISSUER=SUBJECT of a certificate, whose issuer is a web address, or otherwise a key id."""
     issuer, _, subject = text.partition("=")
-    if "://" not in issuer and text:
+    if text and not issuer.startswith(("https://", "http://")):
         return {"keyId": text}
     if not subject:
         raise SigningError(f"{text!r}: expected ISSUER=SUBJECT or a key id as signer")
@@ -28,7 +28,7 @@ def unmet(
         for signer in signers
         if signer not in result.signers
     ]
-    named = {digest.get("sha256") for digest in result.subjects}
+    named = [digest.get("sha256") for digest in result.subjects]
     messages += [
         f"{name} (sha256 {digest}) is not a file this passport names"
         for name, digest in artifacts.items()

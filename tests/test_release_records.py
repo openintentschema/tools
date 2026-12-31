@@ -33,8 +33,13 @@ def test_the_newest_intent_has_a_criterion_for_each_rule_the_validator_implement
 
 
 def test_only_the_first_intent_was_approved_in_a_terminal() -> None:
-    approved = [records.reference(r) for r in committed() if r.get("status") == "approved"]
-    assert approved == list(APPROVED_IN_TERMINAL)
+    claimed = {
+        path.relative_to(ROOT / ".ois").as_posix()
+        for path in files([ROOT / ".ois"])
+        if (record := load(path)).get("status") == "approved"
+        or record.get("gate") == "intent-approval"
+    }
+    assert claimed == set(APPROVED_IN_TERMINAL)
 
 
 def test_the_approver_is_a_pseudonym_without_identity() -> None:

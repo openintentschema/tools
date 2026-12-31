@@ -8,41 +8,62 @@ import subprocess
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import PurePath
+from types import MappingProxyType
 from typing import Any
 
-from intent_approval import FOLDER
+from intent_approval import FOLDER, INTENTS, objection
 from release_passport import row
 
-from ois_tools import records
+from ois_tools import records, validate
 from ois_tools.authoring import SUFFIXES, AuthoringError, loads
+from ois_tools.report import Level
 
 Record = dict[str, Any]
 
-INTENTS = f"{FOLDER}intents/"
 OF_THE_VERSION = {"criteria", "digest", "createdAt", "status", "supersedes", "version"}
 
 
-def problems(changes: Sequence[tuple[str, str]], added: Mapping[str, Any]) -> list[str]:
-    """Why the merge would not approve an intent, for changes as `git diff --name-status` lists
-    them and the records `added` in `.ois/`, by path."""
-    touched = [(status, path) for status, path in changes if path.startswith(INTENTS)]
+def problems(
+    changes: Sequence[tuple[str, str]],
+    added: Mapping[str, Any],
+    intents: Mapping[str, Record] = MappingProxyType({}),
+) -> list[str]:
+    """Why the merge would not approve an intent: for changes as `git diff --name-status` lists
+    them, the files `added` in `.ois/` and all `intents` there, by path."""
+    new = [path for path, r in added.items() if path.startswith(INTENTS) or _is_intent(r)]
     found = [
         f"{path}: a new intent comes in a pull request of its own"
         for _, path in changes
-        if touched and not path.startswith(FOLDER)
+        if new and not path.startswith(FOLDER)
     ]
     found += [
-        f"{path}: an intent on main never changes; write the next one with `ois intent next`"
-        for status, path in touched
-        if status != "A"
+        f"{path}: a record never changes; write the next intent with `ois intent next`"
+        for status, path in changes
+        if status != "A" and _holds_a_record(path)
     ]
     for path, record in added.items():
-        fields = record if isinstance(record, dict) else {}
-        drafted = (fields.get("type"), fields.get("status")) == ("intent", "draft")
-        approves = (fields.get("type"), fields.get("gate")) == ("decision", "intent-approval")
-        if approves or (path.startswith(INTENTS) and not drafted):
-            found.append(f"{path}: expected a draft, because only the merge approves an intent")
+        if why := objection(path, record):
+            found.append(f"{path}: {why}")
+            continue
+        violations = [r for r in validate(record).reports if r.level is Level.VIOLATION]
+        found += [f"{path}: [{r.rule}] {r.path}: {r.message}" for r in violations]
+        if _is_intent(record) and not violations:
+            version = records.reference(record)
+            found += [
+                f"{path}: {version.rpartition('/')[2]} exists already in {other}"
+                for other, intent in intents.items()
+                if other != path and records.reference(intent) == version
+            ]
     return found
+
+
+def _holds_a_record(path: str) -> bool:
+    """As the release reads `.ois/`."""
+    return path.startswith(FOLDER) and PurePath(path).suffix in SUFFIXES
+
+
+def _is_intent(record: Any) -> bool:
+    return isinstance(record, dict) and record.get("type") == "intent"
 
 
 def describe(intent: Record, previous: Record | None) -> str:
@@ -59,7 +80,12 @@ def describe(intent: Record, previous: Record | None) -> str:
     same = 0
     for key, criterion in after.items():
         if key not in before:
-            rows.append((key, "added", criterion["statement"]))
+            others = "; ".join(
+                f"{name}: {_text(value)}"
+                for name, value in criterion.items()
+                if name not in ("key", "statement", "digest")
+            )
+            rows.append((key, "added", criterion["statement"] + (f" ({others})" if others else "")))
         elif changes := "; ".join(_differences(before[key], criterion, {"digest"})):
             rows.append((key, "changed", changes))
         else:
@@ -99,13 +125,13 @@ def main(argv: list[str] | None = None) -> int:
     listed = _git("diff", "--name-status", "--no-renames", "-z", f"{args.base}...{args.head}")
     names = listed.split("\0")[:-1]
     changes = list(zip(names[::2], names[1::2], strict=True))
+    there = _git("ls-tree", "-r", "--name-only", "-z", args.head, INTENTS).split("\0")[:-1]
     try:
-        added = {
-            path: _read(args.head, path)
-            for status, path in changes
-            if status == "A" and path.startswith(FOLDER)
-        }
-        found = problems(changes, added)
+        new = [path for status, path in changes if status == "A" and _holds_a_record(path)]
+        added = {path: _read(args.head, path) for path in new}
+        files = {path: _read(args.head, path) for path in there if _holds_a_record(path)}
+        intents = {path: record for path, record in files.items() if _is_intent(record)}
+        found = problems(changes, added, intents)
     except AuthoringError as error:
         found = [str(error)]
     if found:
@@ -113,17 +139,14 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(f"- {problem}" for problem in found))
         print("\n".join(found), file=sys.stderr)
         return 1
-    stored = _git("ls-tree", "-r", "--name-only", "-z", args.head, INTENTS).split("\0")[:-1]
-    versions = {records.reference(r): r for r in (_read(args.head, path) for path in stored)}
-    for path, record in added.items():
-        if path.startswith(INTENTS):
+    versions = {records.reference(intent): intent for intent in intents.values()}
+    for record in added.values():
+        if _is_intent(record):
             print(describe(record, versions.get(record.get("supersedes", ""))))
     return 0
 
 
 def _read(commit: str, path: str) -> Any:
-    if PurePath(path).suffix not in SUFFIXES:
-        return None
     try:
         return loads(_git("show", f"{commit}:{path}"), json_only=path.endswith(".json"))
     except AuthoringError as error:

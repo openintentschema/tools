@@ -513,9 +513,12 @@ the passport states is true, also what looks modest.
   merged has to be in `RELEASE_APPROVER`, and the pull request may change only `.ois/` and has to
   add the file as it is now.
 - **Only the merge.** An intent or decision in `.ois/` that already claims an approval is refused,
-  because whoever can write to the repository could claim it. `validator@1` was approved in a
-  terminal before; the script knows its digest. GitHub knows accounts and not people: whoever
-  merges with the login of the maintainer counts as the maintainer.
+  because whoever can write to the repository could claim it. So is a file that is not one single
+  record, an intent outside `.ois/intents/`, and a second file of the same version: they could bring
+  in an intent that its pull request never showed. `objection` holds these rules for the pull
+  request and for the release. `validator@1` was approved in a terminal before; the script knows
+  both files by their content. GitHub knows accounts and not people: whoever merges with the login
+  of the maintainer counts as the maintainer.
 - **The newest version** has to be approved. An older one nobody approved stays a draft, so a
   mistake is repaired with the next version.
 - **Trial.** `checks.yml` tries the passport out before anyone approved. Its decisions say so, and
