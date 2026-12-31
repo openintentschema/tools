@@ -15,6 +15,10 @@ import yaml
 WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "release.yml"
 TEXT = WORKFLOW.read_text(encoding="utf-8")
 JOBS: dict[str, dict[str, Any]] = yaml.safe_load(TEXT)["jobs"]
+CHECKS: dict[str, dict[str, Any]] = yaml.safe_load(
+    (WORKFLOW.parent / "checks.yml").read_text(encoding="utf-8")
+)["jobs"]
+CONTAINER = yaml.safe_load((WORKFLOW.parent / "container.yml").read_text(encoding="utf-8"))
 
 
 def holding(permission: str) -> set[str]:
@@ -48,6 +52,9 @@ def test_only_these_jobs_can_sign_or_write() -> None:
     assert holding("id-token") == {"publish", "image", "sign"}
     assert holding("attestations") == {"image", "sign"}
     assert holding("contents") == {"release"}
+    assert holding("packages") == {"image"}
+    assert CONTAINER["permissions"] == {"contents": "read"}
+    assert "permissions" not in CONTAINER["jobs"]["build"]
 
 
 def test_the_jobs_that_sign_or_write_run_no_project_code() -> None:
@@ -57,7 +64,10 @@ def test_the_jobs_that_sign_or_write_run_no_project_code() -> None:
     assert set(used("release")) == {downloads}
     assert scripts("publish") == scripts("sign") == ""
     assert "gh release create" in scripts("release")
-    assert not re.search(r"\b(uv|uvx|python3?|pip|bash|sh|ois) ", scripts("release"))
+    assert "docker buildx imagetools create" in scripts("image")
+    for name in ("release", "image"):
+        assert "actions/checkout" not in used(name)
+        assert not re.search(r"\b(uv|uvx|python3?|pip|bash|sh|ois|build) ", scripts(name))
 
 
 def test_a_rehearsal_publishes_nothing() -> None:
@@ -67,6 +77,30 @@ def test_a_rehearsal_publishes_nothing() -> None:
         assert "needs.publish.result == 'success'" in JOBS[name]["if"]
     assert JOBS["publish"]["environment"]["name"] == "pypi"
     assert JOBS["rehearsal"]["environment"] == "rehearsal"
+
+
+def test_the_tested_image_is_the_one_published() -> None:
+    build = CONTAINER["jobs"]["build"]
+    assert {m["platform"]: m["runner"] for m in build["strategy"]["matrix"]["include"]} == {
+        "amd64": "ubuntu-latest",
+        "arm64": "ubuntu-24.04-arm",
+    }
+    steps = [s.get("name") or s.get("uses", "").partition("@")[0] for s in build["steps"]]
+    tested = steps.index("The conformance tests, against the package in the image")
+    assert steps.index("docker/build-push-action") < tested < steps.index("actions/upload-artifact")
+    for jobs in (JOBS, CHECKS):
+        assert jobs["container"]["uses"] == "./.github/workflows/container.yml"
+        assert "dist" in str(jobs[jobs["container"]["needs"]]["steps"])
+    assert set(needs("image")) == {"publish", "container"}
+    assert "needs.container.result == 'success'" in JOBS["image"]["if"]
+    [download] = [s["with"] for s in JOBS["image"]["steps"] if "download-artifact" in str(s)]
+    [upload] = [s["with"] for s in build["steps"] if "upload-artifact" in str(s)]
+    assert upload["name"].startswith(download["pattern"].rstrip("*"))
+
+
+def test_an_image_that_fails_does_not_reach_pypi() -> None:
+    # its job can run again after the release, the approval cannot be read again
+    assert "container" not in needs("publish") + needs("rehearsal")
 
 
 def test_a_skipped_or_failed_job_does_not_skip_the_rest() -> None:
@@ -98,8 +132,7 @@ def test_nothing_is_published_without_approved_requirements() -> None:
 
 
 def test_every_pull_request_is_checked_for_a_new_intent() -> None:
-    text = (WORKFLOW.parent / "checks.yml").read_text(encoding="utf-8")
-    job = yaml.safe_load(text)["jobs"]["intent"]
+    job = CHECKS["intent"]
     assert job["if"] == "github.event_name == 'pull_request'"
     assert '"$BASE" "$HEAD"' in job["steps"][-1]["run"]
 
@@ -124,7 +157,7 @@ def test_the_logins_of_the_maintainers_reach_these_steps_only() -> None:
     holders = [
         (name, step)
         for name, job in JOBS.items()
-        for step in job["steps"]
+        for step in job.get("steps", [])
         if "RELEASE_APPROVER" in str(step)
     ]
     assert [name for name, _ in holders] == ["requirements", "approval"]

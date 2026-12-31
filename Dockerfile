@@ -3,14 +3,13 @@
 
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-# The wheel and the locked runtime dependencies with their hashes.
+# The wheel, built and tested before, and the locked runtime dependencies with their hashes.
 FROM python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
-COPY pyproject.toml uv.lock README.md LICENSE ./
-COPY src ./src
-RUN uv build --wheel --out-dir /dist \
- && uv export --frozen --no-dev --extra sigstore --no-emit-project --output-file /dist/requirements.txt
+COPY pyproject.toml uv.lock ./
+COPY dist/*.whl /dist/
+RUN uv export --frozen --no-dev --extra sigstore --no-emit-project --output-file /dist/requirements.txt
 
 FROM python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 LABEL org.opencontainers.image.title="ois-tools" \

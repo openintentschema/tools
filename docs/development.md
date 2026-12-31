@@ -16,10 +16,11 @@ uv run mypy src tests scripts        # strict
 
 CI (`.github/workflows/checks.yml`) runs the same on Python 3.13, 3.14 and 3.15, plus a job that
 checks the copies from the specification (below), one that builds the passport of a release and
-signs it with a throwaway key, one that builds the container image and runs commands in it without
-network, and one that installs `ois` with the setup action. Locally:
+signs it with a throwaway key, two that build the container image, for linux/amd64 and linux/arm64,
+and run the conformance tests in it, and one that installs `ois` with the setup action. Locally:
 
 ```bash
+uv build --wheel --clear             # the image installs the wheel from dist/
 docker build -t ois-tools:dev .
 docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" ois-tools:dev \
   validate tests/fixtures/valid/passport.json
@@ -116,11 +117,12 @@ fix.
 
 The workflow `.github/workflows/release.yml` checks that tag and version match, builds the
 package, smoke-tests the installed wheel and publishes to PyPI with trusted publishing: no
-stored token, and PyPI records signed attestations of where the package was built. After the
-PyPI job, it builds the container image from the `Dockerfile` for linux/amd64 and linux/arm64,
-pushes it to `ghcr.io/openintentschema/ois-tools` (tags `<version>`, `<major>.<minor>`,
-`latest`) with an SBOM, attests its build provenance and runs it once without network. A last job installs the release
-from PyPI with the setup action. The
+stored token, and PyPI records signed attestations of where the package was built. Beside the tests
+it builds the container image from the same wheel for linux/amd64 and linux/arm64 and runs the
+conformance tests in it. After the PyPI job it pushes these images to
+`ghcr.io/openintentschema/ois-tools` (tags `<version>`, `<major>.<minor>`, `latest`) with an SBOM,
+attests the build provenance and runs the image once without network. A last job installs the
+release from PyPI with the setup action. The
 `pypi` environment asks a maintainer to approve each release and accepts only tags `v*`
 (*Settings → Environments → pypi*). A published version cannot be replaced; fix forward with a
 new version.
@@ -132,6 +134,8 @@ and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For tha
   person there is no passport.
 - **If `evidence` is red, reject the release.** `pypi` still asks for the approval when the tests
   passed and only recording them failed; approving then gives a version without a passport.
+- **If `container` is red,** look before you approve. A failed test is a defect: reject the release. A
+  failed download is none: approve, and choose *Re-run failed jobs* once `approval` is green.
 - **If `passport`, `sign`, `check`, `release`, `image` or `action` fails,** choose *Re-run failed
   jobs*, never *Re-run all jobs*.
 - **If `requirements` fails,** its message says why the newest intent is not approved. Merge the next

@@ -1,0 +1,88 @@
+name: Container image
+
+# Builds the image from the package in the artifact `dist` and tests it, on a machine of its own for
+# each platform. checks.yml and release.yml call it; only release.yml publishes.
+
+on:
+  workflow_call:
+    inputs:
+      keep:
+        description: Keep the images for the job that publishes them
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test for ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: amd64
+            runner: ubuntu-latest
+          - platform: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    services:
+      registry:
+        image: registry:3.1.5@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+        ports: ["5000:5000"]
+    env:
+      IMAGE: localhost:5000/ois-tools:check
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - id: about
+        run: |
+          wheel=$(basename dist/*.whl)
+          echo "version=$(cut -d- -f2 <<< "$wheel")" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          outputs: type=oci,tar=false,dest=image
+          sbom: true
+          # the other labels are those of the Dockerfile
+          labels: |
+            org.opencontainers.image.version=${{ steps.about.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.about.outputs.created }}
+      - name: Push it to the registry of this job, as a release does to the public one
+        run: |
+          digest=$(jq -r '.manifests[0].digest' image/index.json)
+          docker buildx imagetools create --tag "$IMAGE" "oci-layout://$PWD/image@$digest"
+          docker pull --quiet "$IMAGE"
+      - name: The conformance tests, against the package in the image
+        run: |
+          uv export --quiet --frozen --only-group dev --no-hashes --output-file dev.txt
+          uv pip install --quiet --target testing --constraints dev.txt pytest
+          docker run --rm --network none --entrypoint python --env PYTHONPATH=/testing \
+            -v "$PWD/testing:/testing:ro" -v "$PWD/tests:/work/tests:ro" "$IMAGE" \
+            -m pytest -q -p no:cacheprovider tests/test_fixtures.py
+      - name: Commands run offline on a mounted checkout as the runner's user
+        env:
+          VERSION: ${{ steps.about.outputs.version }}
+        run: |
+          run() { docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" "$IMAGE" "$@"; }
+          run --version | grep -Fx "$VERSION"
+          run validate tests/fixtures/valid/passport.json
+          run coverage tests/fixtures/valid/passport.json
+          run record artifact --commit . --kind code --namespace https://ois.acme.example \
+            --produced-by https://ois.acme.example/actors/dev@1 --output-dir /tmp/ois
+      - if: inputs.keep
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.platform }}
+          path: image/
+          compression-level: 0 # its layers are compressed
+          overwrite: true

@@ -58,9 +58,21 @@ def test_the_image_describes_itself_as_the_package_does() -> None:
     assert labels["licenses"] == PROJECT["license"]
 
 
-def test_the_release_adds_only_what_the_dockerfile_cannot_know() -> None:
-    workflow = load(ROOT / ".github" / "workflows" / "release.yml")
-    steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
+def test_the_image_holds_the_package_that_was_tested() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY dist/*.whl " in dockerfile
+    assert "uv build" not in dockerfile and "COPY src" not in dockerfile
+    context = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert [line for line in context if line.startswith("!")] == [
+        "!pyproject.toml",
+        "!uv.lock",
+        "!dist/*.whl",
+    ]
+
+
+def test_the_build_adds_only_what_the_dockerfile_cannot_know() -> None:
+    workflow = load(ROOT / ".github" / "workflows" / "container.yml")
+    steps = workflow["jobs"]["build"]["steps"]
     [push] = [step for step in steps if "build-push-action" in step.get("uses", "")]
     names = {line.partition("=")[0] for line in push["with"]["labels"].splitlines()}
     assert names == {f"{LABEL}version", f"{LABEL}revision", f"{LABEL}created"}
