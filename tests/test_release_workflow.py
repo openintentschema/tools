@@ -111,6 +111,13 @@ def test_a_release_is_no_trial() -> None:
 def test_the_signer_is_checked_by_two_programs() -> None:
     for wanted in ("cosign verify-blob-attestation", "--signer", "--artifact", '"${files[@]}"'):
         assert wanted in scripts("check")
+    identity = "https://github.com/$GITHUB_WORKFLOW_REF"
+    assert f'--certificate-identity "{identity}"' in scripts("check")
+    assert f'--signer "https://token.actions.githubusercontent.com={identity}"' in scripts("check")
+
+
+def test_no_step_hides_a_failure() -> None:
+    assert not re.search(r"continue-on-error|\|\| *(true|:|echo)", TEXT)
 
 
 def test_the_logins_of_the_maintainers_reach_these_steps_only() -> None:

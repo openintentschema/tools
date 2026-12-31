@@ -40,8 +40,7 @@ def main(argv: list[str] | None = None) -> int:
                 namespace=args.namespace,
             )
             for report in validate(made).reports:
-                print(f"ois record: {report.level} [{report.rule}] {report.path}: {report.message}",
-                      file=sys.stderr)  # fmt: skip
+                print(f"ois record: {report}", file=sys.stderr)
             text = json.dumps(made, indent=2, ensure_ascii=False) + "\n"
             if args.output:
                 args.output.write_text(text, encoding="utf-8")

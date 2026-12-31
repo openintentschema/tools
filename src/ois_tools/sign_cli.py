@@ -51,8 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if violations:
         for report in violations:
-            message = f"{report.level} [{report.rule}] {report.path}: {report.message}"
-            print(f"ois sign: {message}", file=sys.stderr)
+            print(f"ois sign: {report}", file=sys.stderr)
         print("ois sign: nothing signed: the document does not conform", file=sys.stderr)
         return EXIT_INVALID
     try:

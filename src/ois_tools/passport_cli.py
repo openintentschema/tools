@@ -129,10 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     for key in keys:
         passport = sign(passport, key)
     for report in validate(passport, trusted_keys=trusted).reports:
-        print(
-            f"ois passport: {report.level} [{report.rule}] {report.path}: {report.message}",
-            file=sys.stderr,
-        )
+        print(f"ois passport: {report}", file=sys.stderr)
     _emit(passport, args.output)
     return EXIT_OK
 

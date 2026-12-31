@@ -20,6 +20,7 @@ from ois_tools.coverage import (
 from ois_tools.declared import Declared, compare
 from ois_tools.keyless import is_sigstore_bundle, load_trusted_roots, open_sigstore_bundle
 from ois_tools.passports import PassportError, collect, latest_approved
+from ois_tools.report import one_line
 from ois_tools.schema import STATEMENT_TYPE
 from ois_tools.signing import SigningError, is_envelope, load_trusted, open_envelope
 
@@ -111,17 +112,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         _show(result)
         for intent, part in each.items():
-            print("  ".join([intent, *_values(part, declared, intent)]))
+            print(one_line("  ".join([intent, *_values(part, declared, intent)])))
         for line in _values(result, declared):
-            print(line)
+            print(one_line(line))
     for fault in faults:
-        print(f"ois coverage: {fault}", file=sys.stderr)
+        print(one_line(f"ois coverage: {fault}"), file=sys.stderr)
     for name, value, of, minimum in below:
         if value is None:
             found = f"no criteria in scope, so {name} is"
         else:
             found = f"{name} {value}" + (f" of {of}" if of else "") + " is"
-        print(f"ois coverage: {found} below the minimum {minimum}", file=sys.stderr)
+        print(one_line(f"ois coverage: {found} below the minimum {minimum}"), file=sys.stderr)
     return EXIT_FAILED if faults or below else EXIT_OK
 
 
@@ -244,7 +245,7 @@ def cell(text: str) -> str:
 
 
 def _short(reference: str) -> str:
-    return reference.rstrip("/").rsplit("/", 1)[-1]
+    return cell(one_line(reference.rstrip("/").rsplit("/", 1)[-1]))
 
 
 def _percent(value: object) -> str:
@@ -256,13 +257,13 @@ def _percent(value: object) -> str:
 def _show(result: Coverage) -> None:
     for criterion in result.criteria:
         if criterion.covered:
-            print(f"{criterion.reference}  covered  {', '.join(criterion.counted)}")
+            print(one_line(f"{criterion.reference}  covered  {', '.join(criterion.counted)}"))
             continue
-        print(f"{criterion.reference}  not covered")
+        print(one_line(f"{criterion.reference}  not covered"))
         if not criterion.reasons:
             print("    no evidence")
         for evidence, why in criterion.reasons:
-            print(f"    {evidence}: {why}")
+            print(one_line(f"    {evidence}: {why}"))
 
 
 if __name__ == "__main__":

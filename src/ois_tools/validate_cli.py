@@ -10,7 +10,7 @@ from typing import Any
 from ois_tools.expectations import parse_signer, unmet
 from ois_tools.keyless import load_trusted_roots
 from ois_tools.profiles import ProfileError, resolve
-from ois_tools.report import Level, Report, Result
+from ois_tools.report import Level, Report, Result, one_line
 from ois_tools.sarif import to_sarif
 from ois_tools.signing import SigningError, TrustedKey, load_trusted
 from ois_tools.validator import validate
@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(sarif, indent=2))
         for name, messages in unexpected.items():
             for message in messages:
-                print(f"ois validate: {name}: {message}", file=sys.stderr)
+                print(one_line(f"ois validate: {name}: {message}"), file=sys.stderr)
     elif args.format == "json":
         out = [
             {
@@ -113,14 +113,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(out, indent=2))
     else:
         for name, result in results.items():
-            for signer in result.signers:
-                print(f"{name}: {_signature(signer)}")
-            if not result.reports:
-                print(f"{name}: conforms")
-            for report in result.reports:
-                print(f"{name}: {report.level} [{report.rule}] {report.path}: {report.message}")
-            for message in unexpected[name]:
-                print(f"{name}: {message}")
+            lines = [_signature(signer) for signer in result.signers]
+            lines += [str(report) for report in result.reports] or ["conforms"]
+            for line in lines + unexpected[name]:
+                print(one_line(f"{name}: {line}"))
 
     passed = all(r.conforms for r in results.values()) and not any(unexpected.values())
     return EXIT_CONFORMS if passed else EXIT_VIOLATION

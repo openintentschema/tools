@@ -101,10 +101,7 @@ def _bundle(args: argparse.Namespace) -> int:
     result = validate(bundle)
     if not result.conforms:
         for report in result.reports:
-            print(
-                f"ois junit: {report.level} [{report.rule}] {report.path}: {report.message}",
-                file=sys.stderr,
-            )
+            print(f"ois junit: {report}", file=sys.stderr)
         return EXIT_INVALID
 
     text = json.dumps(bundle, indent=2, ensure_ascii=False) + "\n"

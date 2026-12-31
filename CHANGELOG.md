@@ -5,6 +5,8 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+- A document can no longer write lines of its own into the text output.
+
 ## 0.20.0 (2026-12-31)
 
 - `ois validate` shows who signed a document.
