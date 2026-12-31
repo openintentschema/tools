@@ -167,7 +167,7 @@ def test_a_note_beside_the_intents_stops_no_later_pull_request(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     git("switch", "-q", "main")
-    commit({".ois/intents/README.md": "x", ".ois/intents/x.json": "[]"})
+    commit({".ois/intents/README.md": "Note: no: YAML", ".ois/intents/x.json": "[]"})
     git("switch", "-q", "-c", "later")
     commit({V2: yaml.safe_dump(DRAFT, sort_keys=False)})
     assert main(["main", "later"]) == 0
