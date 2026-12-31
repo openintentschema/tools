@@ -5,6 +5,12 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.20.1 (2026-12-31)
+
+- A document can no longer write lines of its own into the text output.
+- Broken Unicode in a document is reported instead of ending in a crash.
+- The container image holds the package from PyPI and passes the conformance tests before it is published.
+
 ## 0.20.0 (2026-12-31)
 
 - `ois validate` shows who signed a document.

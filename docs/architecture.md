@@ -49,7 +49,7 @@ it, so they can rely on its structure.
 
 | Module | Responsibility |
 | --- | --- |
-| `report.py` | `Level` (violation, warning, info; spec section 11.1), `Report` (level, rule, message, JSONPath) and `Result`. `conforms` is false only for violations. |
+| `report.py` | `Level` (violation, warning, info; spec section 11.1), `Report` (level, rule, message, JSONPath) and `Result`. `conforms` is false only for violations. Every command prints through `say`, `note` and `cell`, which keep the text of a document on its line. |
 | `schema.py` | Appendix B check of a record, a bundle or a passport statement. |
 | `document.py` | `Document`: the records of the input with their JSONPaths, reference resolution, every Ref-typed field. |
 | `rules.py` | One function per integrity rule, in rule order, registered in `RECORD_RULES` or `CONTAINER_RULES`. |
@@ -207,14 +207,24 @@ it to users.
 
 ## Container image
 
-The `Dockerfile` builds the wheel from source in one stage and installs it in a slim Python image
-with the runtime dependencies exported from `uv.lock` and checked by hash, so the image holds
-exactly what the lock file names. git is installed because `ois junit`, `ois cucumber`, `ois measure`
+The `Dockerfile` installs the wheel from `dist/`, in a release the one that goes to PyPI, in a slim
+Python image with the runtime dependencies exported from `uv.lock` and checked by hash, so the image
+holds exactly what the lock file names. git is installed because `ois junit`, `ois cucumber`, `ois measure`
 and `ois record` read the checkout; `safe.directory '*'` lets git read a checkout mounted from the host,
 which belongs to another user. The image runs as an unprivileged user with `HOME=/tmp`, so `docker
 run --user` with the host's ids works and written files belong to the host user. Its entrypoint is
 `ois`, so the arguments after the image name are those of the command line; CI systems that run a
 script in the image override it (GitLab: `entrypoint: [""]`).
+
+`.github/workflows/container.yml` builds and tests it, for pull requests as for releases:
+
+- **Each platform on a machine of its own type,** because installing the dependencies under
+  emulation took most of the time.
+- **The conformance tests run in the image,** without network and against the package installed there:
+  only `tests/` and pytest are mounted.
+- **What was tested is what is published.** The build writes the image with its SBOM to a folder. The
+  test pushes that folder to a registry inside the job and runs it from there; the release pushes the
+  same folders to the public registry under one name. The digests stay the same.
 
 The image's labels are those of the `Dockerfile`, which a test compares with the package metadata
 in `pyproject.toml`: title, description, licence, website and the editors' contact address. The
@@ -548,7 +558,7 @@ the passport states is true, also what looks modest.
   therefore a job of its own, whose result stays when only later jobs run again. If it fails
   itself, or a job before it, only a new run helps (development.md, "Releases").
 - **Jobs apart.** A job that can sign or write runs no code of this repository; one that runs such
-  code can only read. The one exception is `image`, which builds the `Dockerfile`.
+  code can only read. `image` only pushes what `container` built and tested with read access.
 - **PyPI does not depend on the passport,** apart from the approval of the requirements, without
   which nothing is published. It needs the conformance tests to have passed against
   the wheel, because a failure shows a defect of the validator. An error while recording does not

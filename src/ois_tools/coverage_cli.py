@@ -20,6 +20,7 @@ from ois_tools.coverage import (
 from ois_tools.declared import Declared, compare
 from ois_tools.keyless import is_sigstore_bundle, load_trusted_roots, open_sigstore_bundle
 from ois_tools.passports import PassportError, collect, latest_approved
+from ois_tools.report import cell, note, say
 from ois_tools.schema import STATEMENT_TYPE
 from ois_tools.signing import SigningError, is_envelope, load_trusted, open_envelope
 
@@ -100,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
             )  # fmt: skip
             declared = []
     except (OSError, AuthoringError, CoverageError, PassportError, SigningError) as error:
-        print(f"ois coverage: {error}", file=sys.stderr)
+        note(f"ois coverage: {error}")
         return EXIT_USAGE
 
     faults = [entry.fault for entry in declared if entry.fault is not None]
@@ -111,17 +112,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         _show(result)
         for intent, part in each.items():
-            print("  ".join([intent, *_values(part, declared, intent)]))
+            say("  ".join([intent, *_values(part, declared, intent)]))
         for line in _values(result, declared):
-            print(line)
+            say(line)
     for fault in faults:
-        print(f"ois coverage: {fault}", file=sys.stderr)
+        note(f"ois coverage: {fault}")
     for name, value, of, minimum in below:
         if value is None:
             found = f"no criteria in scope, so {name} is"
         else:
             found = f"{name} {value}" + (f" of {of}" if of else "") + " is"
-        print(f"ois coverage: {found} below the minimum {minimum}", file=sys.stderr)
+        note(f"ois coverage: {found} below the minimum {minimum}")
     return EXIT_FAILED if faults or below else EXIT_OK
 
 
@@ -238,13 +239,8 @@ def _below_list(below: list[Below]) -> list[str]:
     return [*lines, ""]
 
 
-def cell(text: str) -> str:
-    """Text safe inside a Markdown table cell."""
-    return " ".join(text.replace("|", "\\|").split())
-
-
 def _short(reference: str) -> str:
-    return reference.rstrip("/").rsplit("/", 1)[-1]
+    return cell(reference.rstrip("/").rsplit("/", 1)[-1])
 
 
 def _percent(value: object) -> str:
@@ -256,13 +252,13 @@ def _percent(value: object) -> str:
 def _show(result: Coverage) -> None:
     for criterion in result.criteria:
         if criterion.covered:
-            print(f"{criterion.reference}  covered  {', '.join(criterion.counted)}")
+            say(f"{criterion.reference}  covered  {', '.join(criterion.counted)}")
             continue
-        print(f"{criterion.reference}  not covered")
+        say(f"{criterion.reference}  not covered")
         if not criterion.reasons:
-            print("    no evidence")
+            say("    no evidence")
         for evidence, why in criterion.reasons:
-            print(f"    {evidence}: {why}")
+            say(f"    {evidence}: {why}")
 
 
 if __name__ == "__main__":

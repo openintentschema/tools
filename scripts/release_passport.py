@@ -28,6 +28,7 @@ from ois_tools.document import Signers
 from ois_tools.formats import JUnitReport
 from ois_tools.junit import record_run
 from ois_tools.passports import Release, collect
+from ois_tools.report import cell, note
 from ois_tools.schema import OIS_VERSION
 from ois_tools.signing import load_private_key, sign
 
@@ -242,7 +243,7 @@ def evidence(
         message = f"no result for {', '.join(missing)}"
         if not trial:
             raise ReleaseError(message)
-        print(message, file=sys.stderr)
+        note(message)
     found += [test, *recorded.records]
     return records.bundle(found, created_at=now, namespace=namespace), passed
 
@@ -484,9 +485,7 @@ def _criteria(listed: Iterable[Record]) -> list[tuple[str, Record]]:
 
 
 def row(cells: Iterable[str]) -> str:
-    """A row of a Markdown table: one line, without columns or HTML of its own."""
-    safe = (" ".join(cell.split()).replace("|", "\\|").replace("<", "&lt;") for cell in cells)
-    return f"| {' | '.join(safe)} |"
+    return f"| {' | '.join(map(cell, cells))} |"
 
 
 def conformance_tests(command: Sequence[str], dist: Path, report: Path) -> bool:
@@ -539,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args.handle(args)
     except (ValueError, OSError, ParseError) as error:
-        print(f"{Path(__file__).name} {args.command}: {error}", file=sys.stderr)
+        note(f"{Path(__file__).name} {args.command}: {error}")
         return 1
     return 0
 

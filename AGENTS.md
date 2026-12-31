@@ -30,7 +30,7 @@ rule change lands in both.
 | `tests/` | unit tests per module; `fixtures/` and `examples/` are copies from the specification; `junit/`, `cucumber/`, `measures/` are reports of real runs |
 | `scripts/sync_spec.py`, `spec.lock` | copy schema, examples and fixtures; the specification commit they come from |
 | `.ois/`, `release-passport.toml`, `scripts/release_passport.py` | the project's own records, who wrote the code, and the script that builds the passport of a release from them, see [docs/architecture.md](docs/architecture.md#the-projects-own-passport) |
-| `Dockerfile` | the container image `ghcr.io/openintentschema/ois-tools`, published by `release.yml` |
+| `Dockerfile` | the container image `ghcr.io/openintentschema/ois-tools`, built and tested by `.github/workflows/container.yml`, published by `release.yml` |
 | `.github/actions/setup/`, `.gitlab/ci/` | the GitHub Action and the GitLab CI template; their versions follow `pyproject.toml` |
 | `docs/` | [architecture.md](docs/architecture.md) (design decisions), [development.md](docs/development.md) (setup, adding a rule, releases) |
 | `.github/` | CI and release workflows, templates, contributing guide, Code of Conduct, security policy |

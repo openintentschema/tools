@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ois_tools.keyless import INSTALL
+from ois_tools.report import note
 
 PUBLIC_GOOD = "https://tuf-repo-cdn.sigstore.dev"
 
@@ -41,20 +42,16 @@ def main(argv: list[str] | None = None) -> int:
         config = _from_tuf(args.tuf_url, offline=False, bootstrap_root=args.tuf_root)
         root = json.loads(config.trusted_root._inner.to_json())
     except Exception as error:  # network, TUF and library errors alike: nothing is written
-        print(
-            f"ois trust: cannot fetch the trusted root from {args.tuf_url}: {error}",
-            file=sys.stderr,
-        )
+        note(f"ois trust: cannot fetch the trusted root from {args.tuf_url}: {error}")
         return EXIT_USAGE
     text = json.dumps(root, indent=2) + "\n"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(text, encoding="utf-8")
     authorities = len(root.get("certificateAuthorities", []))
     logs = len(root.get("tlogs", []))
-    print(
+    note(
         f"ois trust: wrote {args.output}: {authorities} certificate authorities, "
-        f"{logs} transparency logs from {args.tuf_url}",
-        file=sys.stderr,
+        f"{logs} transparency logs from {args.tuf_url}"
     )
     return EXIT_OK
 

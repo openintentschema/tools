@@ -481,12 +481,6 @@ def test_cli_writes_markdown(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     assert "| not covered | `EV-" in out or "| not covered | no evidence |" in out
 
 
-def test_markdown_escapes_table_cells() -> None:
-    from ois_tools.coverage_cli import cell
-
-    assert cell("a | b\nc") == "a \\| b c"
-
-
 # --- a minimum, and coverage per intent ----------------------------------------------------------
 
 
@@ -664,3 +658,20 @@ def test_cli_fails_on_coverage_declared_without_a_criterion_in_scope(
     path.write_text(json.dumps(statement), encoding="utf-8")
     assert main([str(path)]) == 1
     assert "no criterion is in scope" in capsys.readouterr().err
+
+
+def test_a_document_cannot_write_a_line_of_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture = Path(__file__).parent / "fixtures" / "valid" / "passport.json"
+    statement = json.loads(fixture.read_text(encoding="utf-8"))
+    evidence = next(r for r in statement["predicate"]["records"] if r["type"] == "evidence")
+    evidence["id"] = "https://x.example/e\n| forged\nintentCoverage 1.0"
+    path = tmp_path / "forged.json"
+    path.write_text(json.dumps(statement), encoding="utf-8")
+    main([str(path)])
+    plain = capsys.readouterr().out
+    assert "e\\u000a| forged\\u000aintentCoverage 1.0" in plain
+    main([str(path), "--format", "markdown"])
+    for out in (plain, capsys.readouterr().out):
+        assert not [x for x in out.splitlines() if x.startswith(("| forged", "intentCoverage 1.0"))]

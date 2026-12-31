@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from ois_tools.document import NOBODY, Signers
 from ois_tools.report import Level, Report
-from ois_tools.schema import STATEMENT_TYPE
+from ois_tools.schema import NO_UNICODE, STATEMENT_TYPE, lone_surrogate
 
 IN_TOTO = "application/vnd.in-toto+json"
 OIS_BUNDLE = "application/vnd.ois+json"
@@ -152,6 +152,8 @@ def read_payload(envelope: dict[str, Any], path: str = "$") -> tuple[Any, bytes,
     try:
         body = base64.b64decode(envelope.get("payload", ""), validate=True)
         payload = json.loads(body)
+        if (at := lone_surrogate(payload)) is not None:
+            raise ValueError(f"{at}: {NO_UNICODE}")
     except (binascii.Error, ValueError, TypeError) as error:
         return None, b"", [_violation(f"payload is not base64 JSON: {error}", f"{path}.payload")]
     reports: list[Report] = []

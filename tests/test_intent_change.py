@@ -133,6 +133,18 @@ def test_the_command_shows_what_the_merge_approves(
     assert printed.err == ""
 
 
+def test_text_of_the_intent_stays_text(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    titled = changed() | {"title": "New</h2>\n\n| R9 | added | x |"}
+    assert describe(titled, FIRST).startswith(
+        "## New&lt;/h2> \\| R9 \\| added \\| x \\|, version 2\n"
+    )
+    twice = '{"a\\n::error::<b>": 1, "a\\n::error::<b>": 2}'
+    commit({V2.replace(".yaml", ".json"): twice})
+    assert main(["main", "intent"]) == 1
+    printed = capsys.readouterr()
+    assert "a\\u000a::error::<b>" in printed.err and "a ::error::&lt;b>" in printed.out
+
+
 def test_the_command_refuses_a_mixed_pull_request(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

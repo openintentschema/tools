@@ -10,7 +10,7 @@ from typing import Any
 from ois_tools.expectations import parse_signer, unmet
 from ois_tools.keyless import load_trusted_roots
 from ois_tools.profiles import ProfileError, resolve
-from ois_tools.report import Level, Report, Result
+from ois_tools.report import Level, Report, Result, note, say
 from ois_tools.sarif import to_sarif
 from ois_tools.signing import SigningError, TrustedKey, load_trusted
 from ois_tools.validator import validate
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
         trusted = load_trusted(args.trusted_key)
         roots = load_trusted_roots(args.trusted_root)
     except (OSError, SigningError, ProfileError) as error:
-        print(f"ois validate: {error}", file=sys.stderr)
+        note(f"ois validate: {error}")
         return EXIT_USAGE
 
     results: dict[str, Result] = {}
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             text = sys.stdin.read() if name == "-" else Path(name).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
-            print(f"ois validate: {name}: {error}", file=sys.stderr)
+            note(f"ois validate: {name}: {error}")
             return EXIT_USAGE
         texts[name] = text
         results[name] = _validate_text(text, trusted, roots, profiles)
@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(sarif, indent=2))
         for name, messages in unexpected.items():
             for message in messages:
-                print(f"ois validate: {name}: {message}", file=sys.stderr)
+                note(f"ois validate: {name}: {message}")
     elif args.format == "json":
         out = [
             {
@@ -113,14 +113,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(out, indent=2))
     else:
         for name, result in results.items():
-            for signer in result.signers:
-                print(f"{name}: {_signature(signer)}")
-            if not result.reports:
-                print(f"{name}: conforms")
-            for report in result.reports:
-                print(f"{name}: {report.level} [{report.rule}] {report.path}: {report.message}")
-            for message in unexpected[name]:
-                print(f"{name}: {message}")
+            lines = [_signature(signer) for signer in result.signers]
+            lines += [str(report) for report in result.reports] or ["conforms"]
+            for line in lines + unexpected[name]:
+                say(f"{name}: {line}")
 
     passed = all(r.conforms for r in results.values()) and not any(unexpected.values())
     return EXIT_CONFORMS if passed else EXIT_VIOLATION

@@ -16,6 +16,7 @@ from ois_tools.coverage import window_seconds
 from ois_tools.measures import record_run
 from ois_tools.passports import PassportError, collect
 from ois_tools.records import RecordError
+from ois_tools.report import note
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -103,26 +104,25 @@ def main(argv: list[str] | None = None) -> int:
         )
         for record in recorded.records:
             path, written = records.store(record, args.output_dir)
-            print(f"ois measure: {'wrote' if written else 'unchanged'} {path}", file=sys.stderr)
+            note(f"ois measure: {'wrote' if written else 'unchanged'} {path}")
     except RecordError as error:
-        print(f"ois measure: {error}", file=sys.stderr)
+        note(f"ois measure: {error}")
         return EXIT_REFUSED
     except (OSError, AuthoringError, PassportError, ValueError) as error:
-        print(f"ois measure: {error}", file=sys.stderr)
+        note(f"ois measure: {error}")
         return EXIT_USAGE
 
     targets = {c["key"]: c.get("target", {}) for c in intent["criteria"]}
     for evidence in (r for r in recorded.records if r["type"] == "evidence"):
         key = evidence["criterion"].rpartition("#")[2]
         measure, target = evidence["measures"][0], targets[key]
-        print(
+        note(
             f"ois measure: {key}: {measure['name']} {measure['value']:.3g}{_unit(measure)}, "
             f"target {target['operator']} {target['value']:g}{_unit(target)}: "
-            f"{evidence['result']}",
-            file=sys.stderr,
+            f"{evidence['result']}"
         )
-    for note in recorded.notes:
-        print(f"ois measure: {note}", file=sys.stderr)
+    for item in recorded.notes:
+        note(f"ois measure: {item}")
     return EXIT_OK
 
 

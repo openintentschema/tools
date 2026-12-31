@@ -2,6 +2,7 @@
 because the root `oneOf` reports only a bare failure."""
 
 import json
+import re
 from collections.abc import Iterable, Iterator
 from functools import cache
 from importlib.resources import files
@@ -18,6 +19,7 @@ OIS_VERSION = "0.3"  # what `ois` is in the records these tools write and accept
 SCHEMA_FILE = "ois-0.3.schema.json"
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PASSPORT_PREDICATE_TYPE = "https://openintentschema.io/passport/v0.3"
+NO_UNICODE = "not valid Unicode: half a surrogate pair"
 RECORD_TYPES = ("intent", "artifact", "actor", "evidence", "decision", "finding")
 
 
@@ -42,13 +44,29 @@ def _validator(definition: str) -> Validator:
 def check(document: object) -> Result:
     """Check one parsed document against Appendix B: a record, a bundle or a passport statement."""
     result = Result()
-    if isinstance(document, dict) and document.get("_type") == STATEMENT_TYPE:
+    if (path := lone_surrogate(document)) is not None:
+        result.reports.append(_violation(NO_UNICODE, path))
+    elif isinstance(document, dict) and document.get("_type") == STATEMENT_TYPE:
         _check_statement(document, result)
     elif isinstance(document, dict) and document.get("type") == "bundle":
         _check_container("bundle", document, "$", result)
     else:
         _check_record(document, "$", result)
     return result
+
+
+def lone_surrogate(value: object, path: str = "$") -> str | None:
+    """Where a string holds half a surrogate pair, so that RFC 8785 gives the document no digest."""
+    if isinstance(value, str):
+        return path if re.search("[\ud800-\udfff]", value) else None
+    items: Iterable[tuple[str, object]] = ()
+    if isinstance(value, dict):
+        if any(lone_surrogate(name) for name in value):
+            return path
+        items = ((f"{path}.{name}", item) for name, item in value.items())
+    elif isinstance(value, list):
+        items = ((f"{path}[{index}]", item) for index, item in enumerate(value))
+    return next((found for at, item in items if (found := lone_surrogate(item, at))), None)
 
 
 def _check_statement(statement: dict[str, Any], result: Result) -> None:

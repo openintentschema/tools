@@ -141,10 +141,11 @@ def release(tmp_path: Path) -> Release:
 
 
 def naming(file: Path) -> dict[str, Any]:
-    """The passport of the fixtures, about this file as well."""
-    statement: dict[str, Any] = json.loads((FIXTURES / "passport.json").read_text(encoding="utf-8"))
-    digest = {"sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
-    statement["subject"].append({"name": "other name", "digest": digest})
+    """The passport of the fixtures, about this file instead."""
+    text = (FIXTURES / "passport.json").read_text(encoding="utf-8")
+    released = json.loads(text)["subject"][0]["digest"]["sha256"]
+    digest = hashlib.sha256(file.read_bytes()).hexdigest()
+    statement: dict[str, Any] = json.loads(text.replace(released, digest))
     return statement
 
 
@@ -152,7 +153,8 @@ def test_the_file_has_to_be_one_the_passport_names(release: Release, capsys: Cap
     file = release.folder / "package.whl"
     file.write_bytes(b"package")
     path = release.write("passport", naming(file))
-    main([str(path), *release.trust, "--artifact", str(file), "--format", "json"])
+    arguments = [str(path), *release.trust, "--artifact", str(file), "--format", "json"]
+    assert main(arguments) == EXIT_CONFORMS
     assert json.loads(capsys.readouterr().out)[0]["unmet"] == []
     file.write_bytes(b"another package")
     assert main([str(path), *release.trust, "--artifact", str(file)]) == EXIT_VIOLATION
@@ -169,6 +171,24 @@ def test_each_passport_has_to_name_the_file(release: Release, capsys: Capture) -
     arguments = [*paths, *release.trust, "--artifact", str(file), "--format", "json"]
     assert main(arguments) == EXIT_VIOLATION
     assert [len(entry["unmet"]) for entry in json.loads(capsys.readouterr().out)] == [0, 1]
+
+
+def test_one_unmet_expectation_is_enough(release: Release, capsys: Capture) -> None:
+    file, other = release.folder / "a.whl", release.folder / "b.whl"
+    file.write_bytes(b"a")
+    other.write_bytes(b"b")
+    [a, again, b] = [
+        str(release.write(n, naming(f))) for n, f in (("a", file), ("again", file), ("b", other))
+    ]
+    first, second = ["--artifact", str(file)], ["--artifact", str(other)]
+    assert main([a, again, *release.trust, *first]) == EXIT_CONFORMS
+    for artifacts in (first + second, second + first):
+        capsys.readouterr()
+        assert main([a, again, *release.trust, *artifacts]) == EXIT_VIOLATION
+        out = capsys.readouterr().out
+        assert out.count(f"{other} (sha256") == 2 and f"{file} (sha256" not in out
+    for paths in ([a, b], [b, a]):
+        assert main([*paths, *release.trust, *first]) == EXIT_VIOLATION
 
 
 def test_a_bundle_names_no_files(release: Release, capsys: Capture) -> None:
@@ -189,6 +209,18 @@ def test_a_digest_that_is_no_text_names_no_file(tmp_path: Path, capsys: Capture)
     assert "[R16]" in capsys.readouterr().out
     assert main([str(path), "--signer", KEY, "--artifact", str(ROOT)]) == EXIT_VIOLATION
     assert "is not a file this passport names" in capsys.readouterr().out
+
+
+def test_a_document_cannot_write_a_line_of_its_own(tmp_path: Path, capsys: Capture) -> None:
+    forged = "x.json: signed by https://github.com/x (https://issuer.example)"
+    envelope = json.loads(SIGNED.read_text(encoding="utf-8"))
+    envelope["signatures"][0]["keyid"] = f"ci\n{forged}\r\x1b[2K\u2028\u202e\ud800é😀"
+    path = tmp_path / "forged.json"
+    path.write_text(json.dumps(envelope), encoding="utf-8")
+    main([str(path)])
+    out = capsys.readouterr().out
+    assert all(line.startswith(f"{path}: ") for line in out.splitlines())
+    assert f"ci\\u000a{forged}\\u000d\\u001b[2K\\u2028\\u202e\\ud800é😀" in out
 
 
 def test_an_artifact_needs_a_signer(capsys: Capture) -> None:

@@ -16,10 +16,11 @@ uv run mypy src tests scripts        # strict
 
 CI (`.github/workflows/checks.yml`) runs the same on Python 3.13, 3.14 and 3.15, plus a job that
 checks the copies from the specification (below), one that builds the passport of a release and
-signs it with a throwaway key, one that builds the container image and runs commands in it without
-network, and one that installs `ois` with the setup action. Locally:
+signs it with a throwaway key, two that build the container image, for linux/amd64 and linux/arm64,
+and run the conformance tests in it, and one that installs `ois` with the setup action. Locally:
 
 ```bash
+uv build --wheel --clear             # the image installs the wheel from dist/
 docker build -t ois-tools:dev .
 docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" ois-tools:dev \
   validate tests/fixtures/valid/passport.json
@@ -112,15 +113,16 @@ fix.
    `rehearsal`. It ends with `check` and publishes no package and no release; the signature is
    entered in the public transparency log all the same.
 5. Push a tag: `git tag v<version> && git push origin v<version>`. Approve `pypi` once the job
-   `evidence` is green, not before.
+   `evidence` is green, not before; without a green `container` GitHub does not ask.
 
 The workflow `.github/workflows/release.yml` checks that tag and version match, builds the
 package, smoke-tests the installed wheel and publishes to PyPI with trusted publishing: no
-stored token, and PyPI records signed attestations of where the package was built. After the
-PyPI job, it builds the container image from the `Dockerfile` for linux/amd64 and linux/arm64,
-pushes it to `ghcr.io/openintentschema/ois-tools` (tags `<version>`, `<major>.<minor>`,
-`latest`) with an SBOM, attests its build provenance and runs it once without network. A last job installs the release
-from PyPI with the setup action. The
+stored token, and PyPI records signed attestations of where the package was built. Before that it
+builds the container image from the same wheel for linux/amd64 and linux/arm64 and runs the
+conformance tests in it. After the PyPI job it pushes these images to
+`ghcr.io/openintentschema/ois-tools` (tags `<version>`, `<major>.<minor>`, `latest`) with an SBOM,
+attests the build provenance and runs the image once without network. A last job installs the
+release from PyPI with the setup action. The
 `pypi` environment asks a maintainer to approve each release and accepts only tags `v*`
 (*Settings → Environments → pypi*). A published version cannot be replaced; fix forward with a
 new version.
@@ -137,8 +139,9 @@ and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For tha
 - **If `requirements` fails,** its message says why the newest intent is not approved. Merge the next
   version in a pull request of its own, then delete the tag and push it again. If GitHub did not
   answer, only the latter.
-- **If `build`, `evidence`, `publish` or `approval` fails,** a re-run cannot give a passport, because
-  GitHub returns no approval once a run has a second attempt. Delete the tag, push it again and
+- **If `build`, `evidence`, `container`, `publish` or `approval` fails,** a re-run cannot give a
+  passport, because GitHub returns no approval once a run has a second attempt. Delete the tag, push
+  it again and
   approve the new run. If PyPI has the files already, do so soon: two builds of one commit are
   identical while the build backend is the same, and PyPI should accept a file it already has
   (expected from its source, not yet tried).
