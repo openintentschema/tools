@@ -83,7 +83,8 @@ change starts there:
 5. **Require** it, best before step 3: `tests/test_release_records.py` asks for a criterion for each
    rule in `IMPLEMENTED`.
    - `ois intent next` drafts the next version of the intent in `.ois/intents/`. It comes in a pull
-     request that changes nothing outside `.ois/`; the job `intent` shows what is new.
+     request that changes nothing outside `.ois/`; the job `intent` shows what is new and names what
+     would keep the merge from approving it.
    - The maintainer approves it by merging with *Create a merge commit*. Squash, rebase and
      auto-merge do not count, nor does `ois intent approve`.
    - From then on the intent never changes, and no release has a passport until each criterion has a

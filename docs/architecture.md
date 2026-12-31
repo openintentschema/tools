@@ -555,8 +555,8 @@ the passport states is true, also what looks modest.
   stop it; the tests then run all the same. Later jobs state their conditions with `!cancelled()`,
   because GitHub otherwise skips a job when any before it failed.
 - **Checked before it is published.** `check` verifies the signed file as the README describes, with
-  `ois` and independently with cosign, and compares it with what `passport` built. A GitHub release is immutable once published, so it is
-  drafted first.
+  `ois` and independently with cosign, and compares it with what `passport` built. A GitHub release
+  is immutable once published, so it is drafted first.
 - **Readable without tools.** The signed file is encoded, so `check` writes the release text from the
   passport it has just verified: a table of who did what, and each requirement with its result and
   links to the code and the test. It is an artifact of its own and not an
