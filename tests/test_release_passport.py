@@ -786,6 +786,16 @@ def test_a_title_cannot_break_the_table(statement: dict[str, Any]) -> None:
     assert "no &lt;/details> here" in text and text.count("</details>") == 1
 
 
+def test_the_summary_of_a_trial_names_nobody_as_approver(
+    repo: Path, dist: Path, drafted: Path
+) -> None:
+    approved = requirements(drafted, None)
+    bundle, _ = evidence(repo, dist, RELEASE, suite(), approved=approved, trial=True)
+    text = summary(passport(bundle, checksums(dist), GRANTED, RELEASE))
+    assert ["Requirements approved", "nobody, this is a trial"] in [row[:2] for row in rows(text)]
+    assert "| R99 | R99 holds. | no result |" in text
+
+
 def test_the_command_writes_the_summary(job: Path, statement: dict[str, Any]) -> None:
     (job / "passport.json").write_text(json.dumps(statement))
     files = ["--passport", str(job / "passport.json"), "--output", str(job / "summary.md")]

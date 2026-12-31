@@ -404,6 +404,8 @@ def summary(statement: Record) -> str:
         others = ", ".join(name(person) for person in extension.get("contributors", []))
         at = record[when][:16].replace("T", " ") if when else ""
         actor = name(record[who]) + (f" ({models})" if models else "")
+        if record.get("rationale") == TRIAL:
+            actor = "nobody, this is a trial"
         rows.append((what, actor + (f", with {others}" if others else ""), at))
 
     for intent in listed:
@@ -460,7 +462,13 @@ def summary(statement: Record) -> str:
         "| Requirement | What it says | Result |",
         "| --- | --- | --- |",
         *(
-            _row((stated["key"], stated["statement"], ", ".join(sorted(results[criterion]))))
+            _row(
+                (
+                    stated["key"],
+                    stated["statement"],
+                    ", ".join(sorted(results[criterion])) or "no result",
+                )
+            )
             for criterion, stated in _criteria(listed)
         ),
         "",
