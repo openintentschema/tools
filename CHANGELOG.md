@@ -5,6 +5,12 @@ during 0.x any release may change behaviour.
 
 ## Unreleased
 
+## 0.20.0 (2026-12-31)
+
+- `ois validate` shows who signed a document.
+- `ois validate --signer` and `--artifact`: check the expected signer and the file a passport is about.
+- An intent of this project is approved by merging its pull request.
+
 ## 0.19.3 (2026-12-30)
 
 - Records of several runs or releases can be read together.

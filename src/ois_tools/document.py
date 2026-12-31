@@ -2,6 +2,7 @@
 `<id>@<version>` to that intent or actor version, `<id>` to the record without version,
 `<id>@<version>#<key>` to the intent version."""
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -63,6 +64,12 @@ class Signers:
             )
             in self.identities
         )
+
+    def as_identities(self) -> list[dict[str, str]]:
+        """Each signer as the `identity` of an actor states it (section 4.4), in a fixed order."""
+        found = [{"keyId": keyid} for keyid in self.keyids]
+        found += [{"issuer": issuer, "subject": subject} for issuer, subject in self.identities]
+        return sorted(found, key=lambda identity: json.dumps(identity, sort_keys=True))
 
 
 NOBODY = Signers()  # an unsigned document

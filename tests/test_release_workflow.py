@@ -89,15 +89,44 @@ def test_only_a_wheel_that_passed_the_conformance_tests_is_published() -> None:
     assert set(needs("publish")) == {"build", "evidence"}
 
 
-def test_the_login_of_the_approver_reaches_one_step_only() -> None:
+def test_nothing_is_published_without_approved_requirements() -> None:
+    assert JOBS["requirements"]["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert set(needs("evidence")) == {"build", "requirements"}
+    # no condition: without requirements it is skipped, and publish waits for its output
+    assert "if" not in JOBS["evidence"]
+    assert "--requirements requirements.json" in scripts("evidence")
+
+
+def test_every_pull_request_is_checked_for_a_new_intent() -> None:
+    text = (WORKFLOW.parent / "checks.yml").read_text(encoding="utf-8")
+    job = yaml.safe_load(text)["jobs"]["intent"]
+    assert job["if"] == "github.event_name == 'pull_request'"
+    assert '"$BASE" "$HEAD"' in job["steps"][-1]["run"]
+
+
+def test_a_release_is_no_trial() -> None:
+    assert "--trial" not in TEXT
+
+
+def test_the_signer_is_checked_by_two_programs() -> None:
+    for wanted in ("cosign verify-blob-attestation", "--signer", "--artifact", '"${files[@]}"'):
+        assert wanted in scripts("check")
+
+
+def test_the_logins_of_the_maintainers_reach_these_steps_only() -> None:
     holders = [
         (name, step)
         for name, job in JOBS.items()
         for step in job["steps"]
         if "RELEASE_APPROVER" in str(step)
     ]
-    assert [name for name, _ in holders] == ["approval"]
-    assert TEXT.count("secrets.RELEASE_APPROVER") == 1
+    assert [name for name, _ in holders] == ["requirements", "approval"]
+    for name, step in holders:  # one command, whose failure and output nothing else touches
+        command = "uv run --locked --no-dev python scripts/release_passport.py"
+        assert step["run"].startswith(f"{command} {name} ")
+        assert len(step["run"].replace("\\\n", "").splitlines()) == 1
+        assert not re.search(r"[|;&<>]", step["run"])
+    assert TEXT.count("secrets.RELEASE_APPROVER") == 2
 
 
 def test_the_approved_job_is_named_as_it_is_called() -> None:

@@ -563,7 +563,7 @@ wheels = [
 
 [[package]]
 name = "ois-tools"
-version = "0.19.3"
+version = "0.20.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

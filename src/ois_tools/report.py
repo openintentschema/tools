@@ -24,6 +24,8 @@ class Report:
 @dataclass
 class Result:
     reports: list[Report] = field(default_factory=list)
+    signers: list[dict[str, str]] = field(default_factory=list)  # as verified, like `identity`
+    subjects: list[dict[str, str]] = field(default_factory=list)  # digests of a passport's files
 
     @property
     def conforms(self) -> bool:

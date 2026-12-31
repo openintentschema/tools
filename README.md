@@ -68,8 +68,8 @@ docker run --rm --network none -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   aside, which fetches a trusted root).
 - In a CI job that uses the image as its image, override the entrypoint (GitLab:
   `entrypoint: [""]`) and call `ois` in the script.
-- Tags: `0.19.3`, `0.19` and `latest`. Each image carries a signed build provenance and an SBOM:
-  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.19.3 --owner openintentschema`
+- Tags: `0.20.0`, `0.20` and `latest`. Each image carries a signed build provenance and an SBOM:
+  `gh attestation verify oci://ghcr.io/openintentschema/ois-tools:0.20.0 --owner openintentschema`
   (after `gh auth login`; the [tools page](https://openintentschema.io/develop/tools/#official-packages)
   shows the same check with cosign, which needs no account).
 
@@ -96,28 +96,30 @@ requirement with its result, made from the passport.
 It declares an intent coverage of 0, and that is meant so: the same agent wrote code and tests, so
 no result counts as independent evidence, although every test passed.
 
-With the files of a release in one folder, [cosign](https://docs.sigstore.dev/cosign/) 3 or later
-checks that the release workflow of this repository signed the passport, at the tag of that
-version and for this file:
+With the files of a release in one folder, `ois` checks that the passport conforms to the
+specification, that the release workflow of this repository signed it at the tag of that version,
+and that it is about this file:
 
 ```bash
 version=<version>
+workflow=https://github.com/openintentschema/tools/.github/workflows/release.yml@refs/tags/v$version
+uvx --from 'ois-tools[sigstore]' ois trust update --output trusted_root.json
+uvx --from 'ois-tools[sigstore]' ois validate ois-tools-$version.passport.sigstore.json \
+  --trusted-root trusted_root.json \
+  --signer "https://token.actions.githubusercontent.com=$workflow" \
+  --artifact ois_tools-$version-py3-none-any.whl
+```
+
+A program should not be the only one to vouch for itself. [cosign](https://docs.sigstore.dev/cosign/)
+3 or later, from another project, checks the signer and the file independently:
+
+```bash
 cosign verify-blob-attestation ois_tools-$version-py3-none-any.whl \
   --bundle ois-tools-$version.passport.sigstore.json \
   --type https://openintentschema.io/passport/v0.3 \
-  --certificate-identity https://github.com/openintentschema/tools/.github/workflows/release.yml@refs/tags/v$version \
+  --certificate-identity $workflow \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
-
-and `ois` checks that it conforms to the specification:
-
-```bash
-uvx --from 'ois-tools[sigstore]' ois trust update --output trusted_root.json
-uvx --from 'ois-tools[sigstore]' ois validate ois-tools-$version.passport.sigstore.json --trusted-root trusted_root.json
-```
-
-Both are needed: `ois validate` accepts a valid signature of any identity and does not say who
-signed.
 
 ## Use in CI
 
@@ -125,7 +127,7 @@ signed.
 Sigstore verification included:
 
 ```yaml
-- uses: openintentschema/tools/.github/actions/setup@v0.19.3   # pin the tag's commit SHA in production
+- uses: openintentschema/tools/.github/actions/setup@v0.20.0   # pin the tag's commit SHA in production
 - run: ois junit build/test-results/test/*.xml --namespace https://ois.acme.example --suite "Team Billing" --output ois-bundle.json
 ```
 
@@ -134,7 +136,7 @@ command:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.19.3/.gitlab/ci/ois.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/openintentschema/tools/v0.20.0/.gitlab/ci/ois.gitlab-ci.yml
 
 ois:
   extends: .ois-junit
@@ -170,8 +172,8 @@ cat bundle.json | ois validate -
 ```
 
 Each file holds one JSON document: a single record, a bundle, or a passport as an in-toto
-Statement v1. Exit code 0 means every file conforms, 1 means at least one violation, 2 means a
-file could not be read. A file that is not JSON is a violation, reported with the rule `json`. Reports point at the field concerned:
+Statement v1. Exit code 0 means every file conforms, 1 means at least one violation or an unmet
+`--signer` or `--artifact`, 2 means a file could not be read. A file that is not JSON is a violation, reported with the rule `json`. Reports point at the field concerned:
 
 ```
 same-producer.json: violation [R5] $.records[12].derivedFrom: test and subject are both produced by https://ois.acme.example/actors/dev-agent
@@ -184,6 +186,8 @@ With `--format json`:
   {
     "file": "same-producer.json",
     "conforms": false,
+    "signers": [],
+    "unmet": [],
     "reports": [
       {
         "level": "violation",
@@ -599,6 +603,23 @@ ois validate passport.dsse.json --trusted-key keys/       # a .pub file, a direc
   envelope then counts as unsigned; a warning for a key that is not trusted.
 - Private keys are written readable by you only and are never needed for verification. Keep them
   in a secret store; an encrypted key is opened with `OIS_KEY_PASSPHRASE`.
+
+### Who signed, and for which file
+
+`ois validate` shows each verified signer. Anyone can sign a passport that conforms, so say whom you
+expect:
+
+```bash
+ois validate passport.sigstore.json --trusted-root trusted_root.json \
+  --signer "https://token.actions.githubusercontent.com=https://github.com/<owner>/<repo>/.github/workflows/<file>@<ref>" \
+  --artifact package.whl
+```
+
+- `--signer` is `ISSUER=SUBJECT` of a certificate or a key id, compared exactly. Each one given has
+  to have signed.
+- `--artifact` is a file whose SHA-256 the passport has to name. It needs `--signer`.
+- What is not met is no violation of the specification: `conforms` stays as it is, the exit code is
+  1, and `--format json` lists it under `unmet`.
 
 ### Keyless with Sigstore, for example on GitHub
 
