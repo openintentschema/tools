@@ -70,6 +70,6 @@ uv run scripts/sync_spec.py ../openintentschema # update the copies from a clean
   remembered; Actions pinned to a commit SHA with the version as a comment; no update bots.
 - An agent that writes code or tests enters itself in `release-passport.toml`: its version, its
   model if it is not listed yet, and the time as `since`. Nobody else has to do anything.
-- Records in `.ois/` never change: a new version of the intent is a new record, and only the
-  maintainer approves it.
+- Records in `.ois/` never change: a new version of the intent is a new draft in a pull request of
+  its own, and only the maintainer approves it, by merging.
 - Commits: one line, with DCO sign-off: `git commit -s -m "<what changed>"`.

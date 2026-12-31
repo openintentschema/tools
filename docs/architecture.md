@@ -56,7 +56,8 @@ it, so they can rely on its structure.
 | `digests.py` | Criterion and intent `sha256` over RFC 8785 (JCS), the normal form of a statement, digest-set equality. |
 | `validator.py` | `validate()`: signatures, schema, then rules, declared coverage and profiles. |
 | `cli.py` | `ois`: the entry point; passes the arguments after the command name to that command's `main`. |
-| `validate_cli.py` | `ois validate`: exit 0 conforms, 1 violation (also a file that is not JSON, rule `json`), 2 unreadable file. |
+| `validate_cli.py` | `ois validate`: exit 0 conforms, 1 violation (also a file that is not JSON, rule `json`) or unmet expectation, 2 unreadable file. |
+| `expectations.py` | What the caller expects beside conformance: `--signer` and `--artifact`. |
 | `sarif.py` | SARIF 2.1.0 output of `ois validate`. |
 | `cucumber.py`, `cucumber_cli.py` | Gherkin scenarios as criteria (`ois intent from-gherkin`) and Cucumber runs as evidence (`ois cucumber`). |
 | `profiles.py` | Known profiles (`regulated/v0.3`, `autonomy/v0.2`) and their rules, applied when listed or asked for. |
@@ -221,6 +222,13 @@ release adds only version, revision and build time. Passing all labels of
 `docker/metadata-action` would replace the title and description by those of the repository.
 
 ## Signatures
+
+`validate()` reports what the specification asks for and passes on who signed. Whether that is the
+expected signer is a question of the caller (section 8.3 leaves trust to the verifier), so
+`expectations.py` answers it apart: an unmet expectation is no violation in the sense of section
+11.1 and leaves `conforms` alone, as `ois coverage --min` does. Comparing the signer with `issuedBy`
+would show nothing, because a forger names their own identity there. For the same reason
+`--artifact` needs `--signer`.
 
 `signing.py` implements DSSE (section 8.3) with `cryptography`; the specification repository's
 `fixtures/README.md` fixes the reading, and its signed fixtures were generated independently.
@@ -493,6 +501,25 @@ the passport states is true, also what looks modest.
   is listed as `contributors` in the same extension of the `code` artifact, because `producedBy`
   has room for one actor. The script accepts only pseudonyms: a signed passport cannot be changed,
   so a name in it could never be withdrawn.
+- **A merge is the approval.** A new version of the intent comes as a draft in a pull request of its
+  own, and the maintainer approves it by merging. `requirements` asks GitHub at the release and
+  makes the approved intent and the decision from the answers; the draft in `.ois/` stays as it is,
+  because R10 reads both as one record in two states. Nothing is written back, so no job needs
+  write access.
+- **What counts as a click** (`scripts/intent_approval.py`). GitHub calls a pull request merged, too,
+  when its commits reach `main` by a push or through another pull request. Only a merge commit that
+  GitHub signed and whose second parent is the head of the pull request shows a click on this one;
+  a squash or rebase does not, and an automatic merge could take commits nobody looked at. Who
+  merged has to be in `RELEASE_APPROVER`, and the pull request may change only `.ois/` and has to
+  add the file as it is now.
+- **Only the merge.** An intent or decision in `.ois/` that already claims an approval is refused,
+  because whoever can write to the repository could claim it. `validator@1` was approved in a
+  terminal before; the script knows its digest. GitHub knows accounts and not people: whoever
+  merges with the login of the maintainer counts as the maintainer.
+- **The newest version** has to be approved. An older one nobody approved stays a draft, so a
+  mistake is repaired with the next version.
+- **Trial.** `checks.yml` tries the passport out before anyone approved. Its decisions say so, and
+  `passport` accepts them only with a throwaway key, so never in a release or rehearsal.
 - **Actors need no file.** The script makes the records of the agent, of its models and of a
   maintainer who approves from `release-passport.toml` and the secret `RELEASE_APPROVER`. Their
   `createdAt` comes from there too, so that the record of an actor is the same in every passport,
@@ -519,12 +546,13 @@ the passport states is true, also what looks modest.
   itself, or a job before it, only a new run helps (development.md, "Releases").
 - **Jobs apart.** A job that can sign or write runs no code of this repository; one that runs such
   code can only read. The one exception is `image`, which builds the `Dockerfile`.
-- **PyPI does not depend on the passport.** It needs the conformance tests to have passed against
+- **PyPI does not depend on the passport,** apart from the approval of the requirements, without
+  which nothing is published. It needs the conformance tests to have passed against
   the wheel, because a failure shows a defect of the validator. An error while recording does not
   stop it; the tests then run all the same. Later jobs state their conditions with `!cancelled()`,
   because GitHub otherwise skips a job when any before it failed.
-- **Checked before it is published.** `check` verifies the signed file as the README describes and
-  compares it with what `passport` built. A GitHub release is immutable once published, so it is
+- **Checked before it is published.** `check` verifies the signed file as the README describes, with
+  `ois` and independently with cosign, and compares it with what `passport` built. A GitHub release is immutable once published, so it is
   drafted first.
 - **Readable without tools.** The signed file is encoded, so `check` writes the release text from the
   passport it has just verified: a table of who did what, and each requirement with its result and

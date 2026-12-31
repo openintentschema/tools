@@ -39,6 +39,8 @@ tests/
 scripts/sync_spec.py copies schema, examples and fixtures from the specification
 spec.lock            the specification commit the copies come from
 scripts/release_passport.py  records a release for its passport (architecture.md)
+scripts/intent_approval.py   who merged an intent with a click
+scripts/intent_change.py     checks a pull request with a new intent
 release-passport.toml  what the script needs to know: files, tests, who wrote them
 .ois/                the project's own records: actors, the intent of the validator, its approval
 docs/                this file and architecture.md
@@ -78,9 +80,14 @@ change starts there:
    resolved record's `type` before reading its fields, and skip what an unresolved reference
    hides (R10 reports it).
 4. **Enable** a new rule in `IMPLEMENTED` once its fixtures pass.
-5. **Require** it: `tests/test_release_records.py` now asks for a criterion. `ois intent next`
-   drafts the next version of the intent in `.ois/intents/`, and the maintainer approves it with
-   `ois intent approve`, with `OIS_NAMESPACE=https://openintentschema.io/records/tools`.
+5. **Require** it, best before step 3: `tests/test_release_records.py` asks for a criterion for each
+   rule in `IMPLEMENTED`.
+   - `ois intent next` drafts the next version of the intent in `.ois/intents/`. It comes in a pull
+     request that changes nothing outside `.ois/`; the job `intent` shows what is new.
+   - The maintainer approves it by merging with *Create a merge commit*. Squash, rebase and
+     auto-merge do not count, nor does `ois intent approve`.
+   - From then on the intent never changes, and no release has a passport until each criterion has a
+     test. A fix that cannot wait starts at the last tag and is tagged there.
 
 A bug that is not a question of reading the specification gets a unit test here first, then the
 fix.
@@ -126,6 +133,9 @@ and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For tha
   passed and only recording them failed; approving then gives a version without a passport.
 - **If `passport`, `sign`, `check`, `release`, `image` or `action` fails,** choose *Re-run failed
   jobs*, never *Re-run all jobs*.
+- **If `requirements` fails,** its message says why the newest intent is not approved. Merge the next
+  version in a pull request of its own, then delete the tag and push it again. If GitHub did not
+  answer, only the latter.
 - **If `build`, `evidence`, `publish` or `approval` fails,** a re-run cannot give a passport, because
   GitHub returns no approval once a run has a second attempt. Delete the tag, push it again and
   approve the new run. If PyPI has the files already, do so soon: two builds of one commit are
@@ -137,8 +147,12 @@ and jobs: [architecture.md](architecture.md#the-projects-own-passport)). For tha
 A new maintainer needs no file and no commit: add the person as required reviewer of the
 environments and to the secret `RELEASE_APPROVER`, one line per person with the login, a pseudonym
 of `maintainer-` and four random hexadecimal digits, and the current time. The pipeline makes the
-record. A login alone stands for `maintainer-7d31`. A mistake in the secret shows only after the
-package is published and costs that version its passport, so rehearse after a change.
+record. The secret is the same in every repository of the project, and a line stays as it is while
+an intent holds that this person approved; otherwise passports contradict each other. Who may no
+longer approve loses the write access and the place at the environments. A login alone stands for
+`maintainer-7d31`. A line in the wrong form stops a release before
+anything is published; a wrong login shows only afterwards and costs that version its passport, so
+rehearse after a change.
 
 ```
 <login of the first maintainer>
